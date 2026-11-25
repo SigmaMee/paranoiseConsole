@@ -175,6 +175,48 @@ export async function findResidentItemIdBySlug(residentSlug: string): Promise<st
   return matches[0];
 }
 
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function plainTextToRichText(value: string | null) {
+  if (!value) return null;
+  return value
+    .split(/\n{2,}/)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+export async function updatePublishedResidentProfile(params: {
+  itemId: string;
+  radioShow: string | null;
+  city: string | null;
+  about: string | null;
+  followLink: string | null;
+}) {
+  await webflowRequest(
+    `/collections/${WEBFLOW_RESIDENTS_COLLECTION_ID}/items/${params.itemId}/live?skipInvalidFiles=false`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        isArchived: false,
+        isDraft: false,
+        fieldData: {
+          "radio-show-2": params.radioShow,
+          city: params.city,
+          bio: plainTextToRichText(params.about),
+          "facebook-link": params.followLink,
+        },
+      }),
+    },
+  );
+}
+
 export function toWebflowSlug(value: string) {
   return value
     .normalize("NFKD")

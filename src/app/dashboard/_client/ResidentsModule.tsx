@@ -59,7 +59,11 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
           followLink: form.get("followLink"),
         }),
       });
-      const result = (await response.json()) as Partial<ResidentRow> & { radioShow?: string | null; error?: string };
+      const result = (await response.json()) as Partial<ResidentRow> & {
+        radioShow?: string | null;
+        webflowSync?: "synced" | "failed" | "skipped";
+        error?: string;
+      };
       if (!response.ok || !result.roles || !result.showType) throw new Error(result.error || "Resident could not be saved.");
       const updated: ResidentRow = {
         ...selected,
@@ -74,7 +78,13 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
       setSelected(updated);
       setDraft(updated);
       setResidentRows((current) => current.map((row) => row.id === updated.id ? updated : row));
-      setSaveMessage("Resident saved.");
+      setSaveMessage(
+        result.webflowSync === "synced"
+          ? "Resident saved and published to Webflow."
+          : result.webflowSync === "failed"
+            ? "Resident saved, but Webflow could not be updated."
+            : "Resident saved. This profile is not linked to Webflow.",
+      );
     } catch (error) {
       setSaveMessage(error instanceof Error ? error.message : "Resident could not be saved.");
     } finally {

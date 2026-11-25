@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { requireAdminUser } from "@/lib/admin-access";
+import { updatePublishedResidentProfile } from "@/lib/webflow-api";
 
 const SHOW_TYPES = new Set(["Recorded", "Live"]);
 
@@ -65,12 +66,42 @@ export async function PATCH(request: Request) {
       webflow_sync_error: null,
     })
     .eq("id", membership.resident_profile_id)
-    .select("radio_show,city,show_type,roles,about,follow_link")
+    .select("id,radio_show,city,show_type,roles,about,follow_link,webflow_item_id")
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) {
     return NextResponse.json({ error: "The resident profile must be provisioned before it can be changed." }, { status: 404 });
+  }
+
+  let webflowSync: "synced" | "failed" | "skipped" = "skipped";
+  if (data.webflow_item_id) {
+    try {
+      await updatePublishedResidentProfile({
+        itemId: data.webflow_item_id,
+        radioShow: data.radio_show,
+        city: data.city,
+        about: data.about,
+        followLink: data.follow_link,
+      });
+      webflowSync = "synced";
+      const { error: syncStatusError } = await supabase
+        .from("resident_profiles")
+        .update({
+          webflow_sync_status: "synced",
+          webflow_last_synced_at: new Date().toISOString(),
+          webflow_sync_error: null,
+        })
+        .eq("id", data.id);
+      if (syncStatusError) console.error("Webflow published but resident sync status could not be updated:", syncStatusError);
+    } catch (syncError) {
+      const syncMessage = syncError instanceof Error ? syncError.message : "Unknown Webflow sync error";
+      await supabase
+        .from("resident_profiles")
+        .update({ webflow_sync_status: "failed", webflow_sync_error: syncMessage })
+        .eq("id", data.id);
+      webflowSync = "failed";
+    }
   }
 
   return NextResponse.json({
@@ -80,5 +111,6 @@ export async function PATCH(request: Request) {
     roles: data.roles,
     about: data.about,
     followLink: data.follow_link,
+    webflowSync,
   });
 }
