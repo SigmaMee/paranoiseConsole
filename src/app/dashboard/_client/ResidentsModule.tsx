@@ -201,7 +201,15 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
               <label>Radio show<input name="radioShow" value={draft?.profileRadioShow ?? ""} maxLength={160} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, profileRadioShow: event.target.value } : current)} /></label>
               <label>City<input name="city" value={draft?.city || ""} maxLength={120} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, city: event.target.value } : current)} /></label>
               <label>Type<select name="showType" value={draft?.showType || "Recorded"} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, showType: event.target.value as ResidentRow["showType"] } : current)}><option>Recorded</option><option>Live</option></select></label>
-              <label>Email address(es)<textarea value={selected.emails.join("\n")} rows={Math.max(2, selected.emails.length)} readOnly aria-describedby="resident-email-note" /></label>
+              <div className={styles.fieldGroup} role="group" aria-labelledby="resident-email-label" aria-describedby="resident-email-note">
+                <div className={styles.fieldHeading}>
+                  <span id="resident-email-label">Email address(es)</span>
+                  <span className={styles.readOnlyBadge}>Read only</span>
+                </div>
+                <div className={styles.readOnlyField}>
+                  {selected.emails.map((email) => <span key={email}>{email}</span>)}
+                </div>
+              </div>
               <p id="resident-email-note" className={styles.formNote}>Login email addresses are managed separately.</p>
               <fieldset className={styles.rolesFieldset}>
                 <legend>Roles</legend>
