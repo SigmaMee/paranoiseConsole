@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import React from "react";
 import styles from "../calendar-module.module.css";
 import IconActionButton from "./IconActionButton";
@@ -36,6 +37,7 @@ type Props = {
 };
 
 const BROADCAST_TIME_ZONE = "Europe/Athens";
+const SHARING_REFRESH_INTERVAL = 30_000;
 const INSTAGRAM_CAPTION_HEADING_LENGTH = "Today on air\n\n".length;
 const INSTAGRAM_COPY_MAX_LENGTH = 2_200 - INSTAGRAM_CAPTION_HEADING_LENGTH;
 const EMOJI_OPTIONS = [
@@ -74,6 +76,7 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export default function CalendarModule({ days, pictures, programmeCopyByDate, instagramConnected }: Props) {
+  const router = useRouter();
   const calendarRef = React.useRef<HTMLDivElement>(null);
   const calendarTopRef = React.useRef<number | null>(null);
   const programmeCopyFieldRef = React.useRef<HTMLTextAreaElement>(null);
@@ -127,6 +130,19 @@ export default function CalendarModule({ days, pictures, programmeCopyByDate, in
   React.useEffect(() => {
     setEditableCopyByDate((current) => ({ ...programmeCopyByDate, ...current }));
   }, [programmeCopyByDate]);
+
+  React.useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    const refreshTimer = window.setInterval(refreshWhenVisible, SHARING_REFRESH_INTERVAL);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [router]);
 
   React.useLayoutEffect(() => {
     if (calendarTopRef.current === null || !calendarRef.current) return;
