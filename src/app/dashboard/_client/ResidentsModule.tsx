@@ -8,7 +8,7 @@ export type ResidentRow = {
   id: string;
   producerName: string;
   showName: string | null;
-  showType: "Recorded";
+  showType: "Recorded" | "Live";
   emails: string[];
   roles: string[];
   profilePictureUrl: string | null;
@@ -35,29 +35,50 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
         .some((value) => value.toLowerCase().includes(normalizedQuery)),
     );
   }, [query, residentRows]);
-  const [roleSaving, setRoleSaving] = React.useState(false);
-  const [roleMessage, setRoleMessage] = React.useState("");
+  const [draft, setDraft] = React.useState<ResidentRow | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [saveMessage, setSaveMessage] = React.useState("");
 
-  const updateSharingRole = async (sharing: boolean) => {
-    if (!selected) return;
-    setRoleSaving(true);
-    setRoleMessage("");
+  const saveResident = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected || !draft) return;
+    setSaving(true);
+    setSaveMessage("");
+    const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/api/admin/resident-roles", {
+      const response = await fetch("/api/admin/residents", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId: selected.id, sharing }),
+        body: JSON.stringify({
+          profileId: selected.id,
+          radioShow: form.get("radioShow"),
+          city: form.get("city"),
+          showType: form.get("showType"),
+          sharing: form.get("sharing") === "on",
+          about: form.get("about"),
+          followLink: form.get("followLink"),
+        }),
       });
-      const result = (await response.json()) as { roles?: string[]; error?: string };
-      if (!response.ok || !result.roles) throw new Error(result.error || "Roles could not be updated.");
-      const updated = { ...selected, roles: result.roles };
+      const result = (await response.json()) as Partial<ResidentRow> & { radioShow?: string | null; error?: string };
+      if (!response.ok || !result.roles || !result.showType) throw new Error(result.error || "Resident could not be saved.");
+      const updated: ResidentRow = {
+        ...selected,
+        showName: result.radioShow ?? null,
+        profileRadioShow: result.radioShow ?? null,
+        city: result.city ?? null,
+        showType: result.showType,
+        roles: result.roles,
+        about: result.about ?? null,
+        followLink: result.followLink ?? null,
+      };
       setSelected(updated);
+      setDraft(updated);
       setResidentRows((current) => current.map((row) => row.id === updated.id ? updated : row));
-      setRoleMessage("Roles updated.");
+      setSaveMessage("Resident saved.");
     } catch (error) {
-      setRoleMessage(error instanceof Error ? error.message : "Roles could not be updated.");
+      setSaveMessage(error instanceof Error ? error.message : "Resident could not be saved.");
     } finally {
-      setRoleSaving(false);
+      setSaving(false);
     }
   };
 
@@ -96,6 +117,8 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
       ? document.activeElement
       : null;
     setSelected(row);
+    setDraft({ ...row, profileRadioShow: row.profileRadioShow ?? row.showName });
+    setSaveMessage("");
   };
 
   return (
@@ -164,27 +187,31 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
               <ModalCloseButton ref={closeButtonRef} className={styles.closeButton} onClick={() => setSelected(null)} aria-label="Close resident details" />
             </header>
 
-            <form className={styles.form} onSubmit={(event) => event.preventDefault()}>
-              <label>Radio show<input defaultValue={selected.showName || selected.profileRadioShow || ""} /></label>
-              <label>City<input defaultValue={selected.city || ""} /></label>
-              <label>Type<select defaultValue={selected.showType}><option>Recorded</option><option>Live</option></select></label>
-              <label>Email address(es)<textarea defaultValue={selected.emails.join("\n")} rows={Math.max(2, selected.emails.length)} /></label>
+            <form className={styles.form} onSubmit={saveResident}>
+              <label>Radio show<input name="radioShow" value={draft?.profileRadioShow ?? ""} maxLength={160} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, profileRadioShow: event.target.value } : current)} /></label>
+              <label>City<input name="city" value={draft?.city || ""} maxLength={120} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, city: event.target.value } : current)} /></label>
+              <label>Type<select name="showType" value={draft?.showType || "Recorded"} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, showType: event.target.value as ResidentRow["showType"] } : current)}><option>Recorded</option><option>Live</option></select></label>
+              <label>Email address(es)<textarea value={selected.emails.join("\n")} rows={Math.max(2, selected.emails.length)} readOnly aria-describedby="resident-email-note" /></label>
+              <p id="resident-email-note" className={styles.formNote}>Login email addresses are managed separately.</p>
               <fieldset className={styles.rolesFieldset}>
                 <legend>Roles</legend>
                 <label><input type="checkbox" checked disabled /> Production</label>
                 <label>
                   <input
                     type="checkbox"
-                    checked={selected.roles.includes("sharing")}
-                    disabled={roleSaving}
-                    onChange={(event) => updateSharingRole(event.target.checked)}
+                    name="sharing"
+                    checked={draft?.roles.includes("sharing") || false}
+                    disabled={saving}
+                    onChange={(event) => setDraft((current) => current ? { ...current, roles: event.target.checked ? ["production", "sharing"] : ["production"] } : current)}
                   /> Sharing
                 </label>
-                {roleMessage ? <p role="status">{roleMessage}</p> : null}
               </fieldset>
-              <label>About<textarea defaultValue={selected.about || ""} rows={8} /></label>
-              <label>Follow Link<input type="url" defaultValue={selected.followLink || ""} /></label>
-              <p className={styles.formNote}>Saving is intentionally unavailable until edit behavior and downstream impact are defined.</p>
+              <label>About<textarea name="about" value={draft?.about || ""} maxLength={5000} rows={8} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, about: event.target.value } : current)} /></label>
+              <label>Follow Link<input name="followLink" type="url" value={draft?.followLink || ""} maxLength={2048} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, followLink: event.target.value } : current)} /></label>
+              <div className={styles.formActions}>
+                <button className={styles.saveButton} type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
+                {saveMessage ? <p role="status" aria-live="polite">{saveMessage}</p> : null}
+              </div>
             </form>
           </section>
         </div>

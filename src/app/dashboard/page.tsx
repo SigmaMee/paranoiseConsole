@@ -637,6 +637,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         city: string | null;
         about: string | null;
         follow_link: string | null;
+        show_type: "Recorded" | "Live" | null;
         profile_picture_path: string | null;
         profile_picture_alt: string | null;
       };
@@ -645,7 +646,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         getUpcomingShowsForAllProducers(),
         adminSupabase
           .from("resident_profiles")
-          .select("profile_id,roles,producer_name,radio_show,city,about,follow_link,profile_picture_path,profile_picture_alt"),
+          .select("profile_id,roles,producer_name,radio_show,city,about,follow_link,show_type,profile_picture_path,profile_picture_alt"),
       ]);
       if (calendarResult.status === "fulfilled") upcomingShows = calendarResult.value;
       else console.error("Could not load Calendar profiles for Residents:", calendarResult.reason);
@@ -688,8 +689,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           groupKey: `producer:${normalizeResidentGroupingValue(producerName)}`,
           id: String(profile.id),
           producerName,
-          showName: calendarTitle ? calendarTitle.showName : nextShow?.title || null,
-          showType: "Recorded" as const,
+          showName: storedProfile?.radio_show || (calendarTitle ? calendarTitle.showName : nextShow?.title || null),
+          showType: storedProfile?.show_type || ("Recorded" as const),
           emails,
           roles: Array.isArray(storedProfile?.roles) && storedProfile.roles.length > 0
             ? storedProfile.roles
