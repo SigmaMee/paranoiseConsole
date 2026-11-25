@@ -51,6 +51,7 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           profileId: selected.id,
+          producerName: form.get("producerName"),
           radioShow: form.get("radioShow"),
           city: form.get("city"),
           showType: form.get("showType"),
@@ -62,11 +63,13 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
       const result = (await response.json()) as Partial<ResidentRow> & {
         radioShow?: string | null;
         webflowSync?: "synced" | "failed" | "skipped";
+        renamedSystems?: { ftp: boolean; centova: boolean; calendarEvents: number; webflow: boolean } | null;
         error?: string;
       };
       if (!response.ok || !result.roles || !result.showType) throw new Error(result.error || "Resident could not be saved.");
       const updated: ResidentRow = {
         ...selected,
+        producerName: result.producerName || selected.producerName,
         showName: result.radioShow ?? null,
         profileRadioShow: result.radioShow ?? null,
         city: result.city ?? null,
@@ -79,7 +82,9 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
       setDraft(updated);
       setResidentRows((current) => current.map((row) => row.id === updated.id ? updated : row));
       setSaveMessage(
-        result.webflowSync === "synced"
+        result.renamedSystems
+          ? `Resident renamed everywhere; ${result.renamedSystems.calendarEvents} future Calendar event${result.renamedSystems.calendarEvents === 1 ? "" : "s"} updated.`
+          : result.webflowSync === "synced"
           ? "Resident saved and published to Webflow."
           : result.webflowSync === "failed"
             ? "Resident saved, but Webflow could not be updated."
@@ -198,6 +203,8 @@ export default function ResidentsModule({ rows }: { rows: ResidentRow[] }) {
             </header>
 
             <form className={styles.form} onSubmit={saveResident}>
+              <label>Resident/public name<input name="producerName" value={draft?.producerName || ""} maxLength={160} required disabled={saving} aria-describedby="resident-name-note" onChange={(event) => setDraft((current) => current ? { ...current, producerName: event.target.value } : current)} /></label>
+              <p id="resident-name-note" className={styles.formNote}>Changing this also renames the Webflow profile, FTP folder, Centova playlist, and future Calendar events.</p>
               <label>Radio show<input name="radioShow" value={draft?.profileRadioShow ?? ""} maxLength={160} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, profileRadioShow: event.target.value } : current)} /></label>
               <label>City<input name="city" value={draft?.city || ""} maxLength={120} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, city: event.target.value } : current)} /></label>
               <label>Type<select name="showType" value={draft?.showType || "Recorded"} disabled={saving} onChange={(event) => setDraft((current) => current ? { ...current, showType: event.target.value as ResidentRow["showType"] } : current)}><option>Recorded</option><option>Live</option></select></label>

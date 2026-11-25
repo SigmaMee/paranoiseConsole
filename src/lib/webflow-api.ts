@@ -194,6 +194,8 @@ function plainTextToRichText(value: string | null) {
 
 export async function updatePublishedResidentProfile(params: {
   itemId: string;
+  name?: string;
+  slug?: string;
   radioShow: string | null;
   city: string | null;
   about: string | null;
@@ -207,6 +209,8 @@ export async function updatePublishedResidentProfile(params: {
         isArchived: false,
         isDraft: false,
         fieldData: {
+          ...(params.name ? { name: params.name } : {}),
+          ...(params.slug ? { slug: params.slug } : {}),
           "radio-show-2": params.radioShow,
           city: params.city,
           bio: plainTextToRichText(params.about),

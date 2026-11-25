@@ -83,6 +83,95 @@ export async function deleteCalendarShowOccurrence(eventId: string): Promise<voi
   await calendar.events.delete({ calendarId, eventId, sendUpdates: "all" });
 }
 
+type CalendarRenameSnapshot = {
+  id: string;
+  summary: string | null | undefined;
+  description: string | null | undefined;
+};
+
+function renamedResidentEventTitle(title: string, currentResidentName: string, nextResidentName: string) {
+  const separator = /\s+[-–—]\s+/.exec(title.trim());
+  if (!separator) {
+    return normalizeTitle(title) === normalizeTitle(currentResidentName)
+      ? nextResidentName
+      : `${nextResidentName} — ${title.trim()}`;
+  }
+  const showName = title.trim().slice(separator.index + separator[0].length).trim();
+  return showName ? `${nextResidentName} — ${showName}` : nextResidentName;
+}
+
+function replaceSlug(value: string | null | undefined, currentSlug: string, nextSlug: string) {
+  return value?.split(currentSlug).join(nextSlug) ?? value;
+}
+
+async function patchCalendarRename(snapshot: CalendarRenameSnapshot, summary: string, description: string | null | undefined) {
+  const { calendar, calendarId } = getCalendarClient("https://www.googleapis.com/auth/calendar.events");
+  await calendar.events.patch({
+    calendarId,
+    eventId: snapshot.id,
+    sendUpdates: "none",
+    requestBody: { summary, description },
+  });
+}
+
+export async function renameFutureResidentCalendarEvents(params: {
+  residentEmails: string[];
+  currentSlug: string;
+  currentResidentName: string;
+  nextSlug: string;
+  nextResidentName: string;
+}): Promise<CalendarRenameSnapshot[]> {
+  const { calendar, calendarId } = getCalendarClient("https://www.googleapis.com/auth/calendar.events");
+  const emailSet = new Set(params.residentEmails.map((email) => email.trim().toLowerCase()).filter(Boolean));
+  const snapshots: CalendarRenameSnapshot[] = [];
+  let pageToken: string | undefined;
+
+  do {
+    const response = await calendar.events.list({
+      calendarId,
+      timeMin: new Date().toISOString(),
+      singleEvents: true,
+      orderBy: "startTime",
+      maxResults: 2500,
+      pageToken,
+    });
+    for (const event of response.data.items || []) {
+      const eventId = event.id;
+      const title = event.summary?.trim();
+      const belongsToResident = (event.attendees || []).some((attendee) => emailSet.has(attendee.email?.trim().toLowerCase() || ""));
+      if (!eventId || !title || !belongsToResident || /^guest mix\b/i.test(title)) continue;
+      snapshots.push({ id: eventId, summary: event.summary, description: event.description });
+    }
+    pageToken = response.data.nextPageToken || undefined;
+  } while (pageToken);
+
+  const updated: CalendarRenameSnapshot[] = [];
+  try {
+    for (const snapshot of snapshots) {
+      await patchCalendarRename(
+        snapshot,
+        renamedResidentEventTitle(snapshot.summary || "", params.currentResidentName, params.nextResidentName),
+        replaceSlug(snapshot.description, params.currentSlug, params.nextSlug),
+      );
+      updated.push(snapshot);
+    }
+    return updated;
+  } catch (error) {
+    await restoreResidentCalendarEvents(updated);
+    throw error;
+  }
+}
+
+export async function restoreResidentCalendarEvents(snapshots: CalendarRenameSnapshot[]) {
+  for (const snapshot of [...snapshots].reverse()) {
+    try {
+      await patchCalendarRename(snapshot, snapshot.summary || "Untitled show", snapshot.description);
+    } catch (error) {
+      console.error(`Failed to restore Calendar event ${snapshot.id}:`, error);
+    }
+  }
+}
+
 function normalizeTitle(value: string) {
   return value
     .toLowerCase()

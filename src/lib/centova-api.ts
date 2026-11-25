@@ -200,6 +200,7 @@ async function createScheduledCentovaPlaylist(title: string, scheduledDatetime: 
 async function updateCentovaPlaylistSchedule(
   playlist: CentovaPlaylist,
   scheduledDatetime: string,
+  title = playlist.title,
 ): Promise<void> {
   const { baseUrl, cookieHeader } = await loginToCentovaSession();
   const [datePart, timePart] = scheduledDatetime.split(" ");
@@ -209,7 +210,7 @@ async function updateCentovaPlaylistSchedule(
   const generalEnd = parseTimeComponents(playlist.general_endtime);
 
   const body = new URLSearchParams({
-    "playlist[title]": playlist.title,
+    "playlist[title]": title,
     "playlist[status]": normalizePlaylistStatus(playlist.status),
     "playlist[type]": playlist.type || "scheduled",
     "playlist[general_order]": playlist.general_order || "sequential",
@@ -260,6 +261,20 @@ async function updateCentovaPlaylistSchedule(
   if (!response.ok && response.status !== 302) {
     throw new Error(`Centova schedule update failed with status ${response.status}.`);
   }
+}
+
+export async function renameCentovaPlaylist(currentName: string, nextName: string): Promise<void> {
+  if (currentName === nextName) return;
+  const playlists = await listCentovaPlaylists();
+  const current = playlists.find((playlist) => playlist.title.trim().toLowerCase() === currentName.trim().toLowerCase());
+  if (!current) throw new Error(`Centova playlist "${currentName}" was not found.`);
+  if (playlists.some((playlist) => playlist.title.trim().toLowerCase() === nextName.trim().toLowerCase())) {
+    throw new Error(`Centova playlist "${nextName}" already exists.`);
+  }
+  if (!current.scheduled_datetime) {
+    throw new Error(`Centova playlist "${currentName}" has no schedule to preserve during rename.`);
+  }
+  await updateCentovaPlaylistSchedule(current, current.scheduled_datetime, nextName);
 }
 
 export async function getCentovaPlaylistByName(

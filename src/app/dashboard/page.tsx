@@ -679,6 +679,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         const storedProfile = storedResidentByProfileId.get(String(profile.id))
           || storedResidentByName.get(normalizeResidentGroupingValue(producerName))
           || storedResidentByName.get(normalizeResidentGroupingValue(String(profile.full_name || "")));
+        const publicProducerName = storedProfile?.producer_name || producerName;
         const profilePictureUrl = storedProfile?.profile_picture_path
           ? adminSupabase.storage
               .from("resident-profile-pictures")
@@ -686,9 +687,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           : null;
 
         return {
-          groupKey: `producer:${normalizeResidentGroupingValue(producerName)}`,
+          groupKey: `producer:${normalizeResidentGroupingValue(publicProducerName)}`,
           id: String(profile.id),
-          producerName,
+          producerName: publicProducerName,
           showName: storedProfile?.radio_show || (calendarTitle ? calendarTitle.showName : nextShow?.title || null),
           showType: storedProfile?.show_type || ("Recorded" as const),
           emails,

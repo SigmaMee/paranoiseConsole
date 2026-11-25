@@ -65,3 +65,27 @@ export async function downloadAudioFromFtp(filename: string, producerName: strin
     return null;
   }
 }
+
+export async function renameProducerFtpFolder(currentName: string, nextName: string): Promise<void> {
+  if (currentName === nextName) return;
+  const client = new Client();
+  try {
+    await client.access({
+      host: requiredEnv("FTP_HOST"),
+      user: requiredEnv("FTP_USER"),
+      password: requiredEnv("FTP_PASSWORD"),
+      secure: process.env.FTP_SECURE === "true",
+    });
+    await client.cd(requiredEnv("FTP_PRODUCER_ROOT_DIR"));
+    const entries = await client.list();
+    if (!entries.some((entry) => entry.isDirectory && entry.name === currentName)) {
+      throw new Error(`FTP folder "${currentName}" was not found.`);
+    }
+    if (entries.some((entry) => entry.isDirectory && entry.name === nextName)) {
+      throw new Error(`FTP folder "${nextName}" already exists.`);
+    }
+    await client.rename(currentName, nextName);
+  } finally {
+    client.close();
+  }
+}
