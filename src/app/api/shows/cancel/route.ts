@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getProducerCalendarEmails, getProducerEmail } from "@/lib/producer-identity";
 import { deleteCalendarShowOccurrence, getCalendarShowOccurrenceById } from "@/lib/google-calendar";
 import { revokeReminderAccess } from "@/lib/show-reminders";
+import { removeSharingArtworkPlaceholder } from "@/lib/sharing-artwork-placeholder";
 
 export const runtime = "nodejs";
 
@@ -33,10 +34,13 @@ export async function POST(request: Request) {
   const actorEmail = user.email.toLowerCase();
   const producerEmail = getProducerEmail(user);
   const admin = getAdminClient();
-  const { data: prior } = await admin.from("show_cancellation_events").select("id")
+  const { data: prior } = await admin.from("show_cancellation_events").select("id,show_start_at")
     .eq("calendar_event_id", eventId).eq("producer_email", producerEmail)
     .eq("outcome", "cancelled").limit(1).maybeSingle();
-  if (prior) return NextResponse.json({ message: "This show occurrence was already cancelled." });
+  if (prior) {
+    if (prior.show_start_at) await removeSharingArtworkPlaceholder(producerEmail, prior.show_start_at);
+    return NextResponse.json({ message: "This show occurrence was already cancelled." });
+  }
 
   try {
     const show = await getCalendarShowOccurrenceById(eventId);
@@ -57,6 +61,7 @@ export async function POST(request: Request) {
     }
 
     await deleteCalendarShowOccurrence(eventId);
+    await removeSharingArtworkPlaceholder(producerEmail, show.startsAt);
     await writeAudit({ calendar_event_id: eventId, recurring_event_id: show.recurringEventId, producer_email: producerEmail, actor_email: actorEmail, show_start_at: show.startsAt, show_title: show.title, outcome: "cancelled" });
     await revokeReminderAccess(producerEmail, show.startsAt);
     return NextResponse.json({ message: "This show occurrence has been cancelled." });

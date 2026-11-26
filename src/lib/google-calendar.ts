@@ -290,6 +290,22 @@ export async function getUpcomingShowsForAllProducers(): Promise<UpcomingShow[]>
     .filter((show) => Boolean(show.startsAt));
 }
 
+export async function getShowsBetween(timeMin: Date, timeMax: Date): Promise<UpcomingShow[]> {
+  const { calendar, calendarId } = getCalendarClient();
+  const response = await calendar.events.list({
+    calendarId,
+    timeMin: timeMin.toISOString(),
+    timeMax: timeMax.toISOString(),
+    singleEvents: true,
+    orderBy: "startTime",
+    maxResults: 500,
+  });
+  return (response.data.items ?? [])
+    .filter((event) => event.status !== "cancelled" && !/^guest mix\b/i.test((event.summary || "").trim()))
+    .map(mapCalendarEventToShow)
+    .filter((show) => Boolean(show.startsAt));
+}
+
 export async function findUpcomingShowStartByProducerAndTitle(
   producerEmail: string,
   submittedTitle: string,

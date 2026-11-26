@@ -31,6 +31,7 @@ import {
 import type { Readable } from "stream";
 import { getReferenceNow } from "@/lib/reference-time";
 import { getProducerCalendarEmails, getProducerEmail } from "@/lib/producer-identity";
+import { removeSharingArtworkPlaceholder } from "@/lib/sharing-artwork-placeholder";
 import { revokeReminderAccess } from "@/lib/show-reminders";
 import {
   assertOwnedStagingObjectKey,
@@ -999,6 +1000,13 @@ export async function POST(request: Request) {
         imageSuccess: imageDeliverySuccessful,
       });
       mediaClaimFinalized = true;
+    }
+
+    if (imageDeliverySuccessful && persistedShowStart) {
+      stage = "sharing-placeholder:replace";
+      await removeSharingArtworkPlaceholder(producerEmail, persistedShowStart).catch((cleanupError) => {
+        console.error("Submitted artwork could not remove its sharing placeholder:", cleanupError);
+      });
     }
 
     stage = "audit:delivery-completed";

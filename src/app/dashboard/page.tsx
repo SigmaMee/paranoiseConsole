@@ -184,6 +184,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     attendeeEmails: string[];
   }>> = {};
   const uploadedShowKeys = new Set<string>();
+  const artworkShowKeys = new Set<string>();
   let submissionMetadataByShow: Record<string, { description: string; tags: string[] }> = {};
   let calendarProducerNames: Record<string, string> = {};
   let uploadsByDate: Record<string, number> = {};
@@ -273,7 +274,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
 
       const { data } = await adminSupabase
         .from("submissions")
-        .select("id,airing_date,producer_email,image_filename,image_object_key,submitted_description,submitted_tags,show_start_at,created_at")
+        .select("id,airing_date,producer_email,image_filename,image_object_key,submitted_description,submitted_tags,show_start_at,created_at,sharing_placeholder")
         .gte("airing_date", selectedWeekStart)
         .lte("airing_date", selectedWeekEnd);
 
@@ -316,16 +317,32 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         return metadata;
       }, {});
 
+      const canonicalShowStart = (value: unknown) => {
+        if (typeof value !== "string") return "";
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+      };
+      const actualArtworkKeys = new Set((data || []).flatMap((row) => {
+        if (row.sharing_placeholder) return [];
+        const email = String(row.producer_email || "").toLowerCase();
+        const showStart = canonicalShowStart(row.show_start_at);
+        return email && showStart && row.image_filename ? [`${email}|${showStart}`] : [];
+      }));
+      const scheduledArtworkKeys = new Set(Object.values(scheduledShowsForWeek).flatMap((shows) =>
+        shows.flatMap((show) => show.attendeeEmails.map((email) => `${email.toLowerCase()}|${canonicalShowStart(show.startsAt)}`)),
+      ));
       const pictureRows = await Promise.all((data || []).map(async (row): Promise<CalendarPicture | null> => {
         const filename = typeof row.image_filename === "string" ? row.image_filename.trim() : "";
         const dateIso = typeof row.airing_date === "string" ? row.airing_date : "";
         if (!filename || !dateIso || typeof row.id !== "string") return null;
         const email = String(row.producer_email || "").toLowerCase();
+        const showStartAt = typeof row.show_start_at === "string" ? row.show_start_at : null;
+        const showKey = showStartAt ? `${email}|${canonicalShowStart(showStartAt)}` : "";
+        if (row.sharing_placeholder && (!scheduledArtworkKeys.has(showKey) || actualArtworkKeys.has(showKey))) return null;
         const producer = calendarProducerNames[email] || email || "Unknown producer";
         const metadata = submissionMetadataByShow[`${email}|${dateIso}`] || { description: "", tags: [] };
         const title = calendarShowTitleByKey[`${email}|${dateIso}`] || titleFromArtworkFilename(filename, producer);
         const objectKey = typeof row.image_object_key === "string" ? row.image_object_key.trim() : "";
-        const showStartAt = typeof row.show_start_at === "string" ? row.show_start_at : null;
         const createdAt = typeof row.created_at === "string" ? row.created_at : null;
         const imageUrl = objectKey
           ? await getSignedR2Url(objectKey).catch(() => null)
@@ -349,6 +366,10 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         if (!airingDate || !producerEmail) {
           continue;
         }
+        if (typeof row.image_filename === "string" && row.image_filename.trim()) {
+          artworkShowKeys.add(`${producerEmail.toLowerCase()}|${airingDate}`);
+        }
+        if (row.sharing_placeholder) continue;
         showKeys.add(`${airingDate}|${producerEmail}`);
         uploadedShowKeys.add(`${producerEmail.toLowerCase()}|${airingDate}`);
       }
@@ -782,8 +803,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       uploadCount,
       status,
       missingShows: (scheduledShowsForWeek[dateIso] || []).flatMap((show) => {
-        const uploadedEmail = show.attendeeEmails.find((email) => uploadedShowKeys.has(`${email.toLowerCase()}|${dateIso}`));
-        if (uploadedEmail) return [];
+        const artworkEmail = show.attendeeEmails.find((email) => artworkShowKeys.has(`${email.toLowerCase()}|${dateIso}`));
+        if (artworkEmail) return [];
         const producerEmail = show.attendeeEmails.find((email) =>
           calendarProducerNames[email.toLowerCase()] && email.toLowerCase() !== user.email?.toLowerCase(),
         );

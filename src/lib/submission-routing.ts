@@ -15,6 +15,7 @@ export type RouteResult = {
   success: boolean;
   destination: "ftp" | "google-drive";
   message: string;
+  externalId?: string;
 };
 
 export type PersistPayload = {
@@ -438,7 +439,7 @@ export async function routeImageToDrive(
       }
     }
 
-    await drive.files.create({
+    const createdFile = await drive.files.create({
       requestBody: {
         name: uploadName,
         parents: [folderId],
@@ -455,6 +456,7 @@ export async function routeImageToDrive(
       success: true,
       destination: "google-drive",
       message: `Cover uploaded to Google Drive as ${uploadName}`,
+      externalId: createdFile.data.id || undefined,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Google Drive upload failed";
@@ -472,6 +474,19 @@ export async function routeImageToDrive(
       destination: "google-drive",
       message,
     };
+  }
+}
+
+export async function deleteDriveFile(fileId: string) {
+  const authSelection = await getDriveAuth();
+  const drive = google.drive({ version: "v3", auth: authSelection.auth });
+  try {
+    await drive.files.delete({ fileId, supportsAllDrives: true });
+  } catch (error: unknown) {
+    const status = typeof error === "object" && error !== null && "code" in error
+      ? Number((error as { code?: unknown }).code)
+      : null;
+    if (status !== 404) throw error;
   }
 }
 
