@@ -16,8 +16,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ skipped: true, reason: "outside-scheduled-day" });
   }
   const skipDrive = manualLocalRun && new URL(request.url).searchParams.get("skipDrive") === "1";
-  const replacePlaceholders = manualLocalRun
-    && new URL(request.url).searchParams.get("replacePlaceholders") === "1";
+  const replacePlaceholders = new URL(request.url).searchParams.get("replacePlaceholders") === "1";
   const report = await generateWeeklyShowArtwork(now, { skipDrive, replacePlaceholders });
   return NextResponse.json(report, { status: report.results.some((result) => result.status === "failed") ? 207 : 200 });
 }
