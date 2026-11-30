@@ -139,11 +139,6 @@ export function ShowSubmissionToggle({
           <p className="dashboard-show-selector-current">
             Selected show: {selectedShowStart ? formatShow(selectedShowStart) : "TBD"}
           </p>
-          {mostRecentFutureShow ? (
-            <button className="show-cancel-trigger" type="button" onClick={() => setShowCancellation(true)}>
-              Cancel show
-            </button>
-          ) : null}
           {cancellationMessage ? <p className="show-cancel-message" role="status">{cancellationMessage}</p> : null}
         </div>
       </section>
