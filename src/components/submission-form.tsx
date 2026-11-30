@@ -1619,7 +1619,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
             </div>
           </div>
 
-          <div className="submission-submit-wrap">
+          <div className={`submission-submit-wrap${onCancelShow ? "" : " submission-submit-wrap-single"}`}>
             {isSubmissionComplete && !isEpisodeLocked ? (
               <p className="message" role="status">
                 This episode has artwork and audio. You can replace any content until it is published or archived.
@@ -1629,6 +1629,16 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
               <p className="message" role="status">
                 This episode has been published or archived. All content is locked.
               </p>
+            ) : null}
+            {onCancelShow ? (
+              <button
+                className="show-cancel-trigger submission-cancel"
+                type="button"
+                onClick={onCancelShow}
+                disabled={isLoading || isArtworkGenerating}
+              >
+                Cancel show
+              </button>
             ) : null}
             <button
               className={submitAllSuccess ? "button-success-static submission-submit" : "button button-primary submission-submit"}
@@ -1644,16 +1654,6 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
                   ? "Show submitted successfully."
                   : "Submit show"}
             </button>
-            {onCancelShow ? (
-              <button
-                className="show-cancel-trigger submission-cancel"
-                type="button"
-                onClick={onCancelShow}
-                disabled={isLoading || isArtworkGenerating}
-              >
-                Cancel show
-              </button>
-            ) : null}
           </div>
         </>
       )}
