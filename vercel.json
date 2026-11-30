@@ -26,7 +26,7 @@
     },
     {
       "path": "/api/cron/weekly-show-artwork",
-      "schedule": "0 4,5 * * 1"
+      "schedule": "0 5 * * 1"
     }
   ]
 }

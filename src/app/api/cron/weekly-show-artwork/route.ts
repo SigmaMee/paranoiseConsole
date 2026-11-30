@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   const manualLocalRun = process.env.NODE_ENV === "development"
     && new URL(request.url).searchParams.get("manual") === "1";
   if (!manualLocalRun && !isWeeklyArtworkRunTime(now)) {
-    return NextResponse.json({ skipped: true, reason: "outside-scheduled-hour" });
+    return NextResponse.json({ skipped: true, reason: "outside-scheduled-day" });
   }
   const skipDrive = manualLocalRun && new URL(request.url).searchParams.get("skipDrive") === "1";
   const replacePlaceholders = manualLocalRun

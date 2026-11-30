@@ -27,7 +27,7 @@ function r2() {
 }
 
 export function isWeeklyArtworkRunTime(now: Date) {
-  return formatInTimeZone(now, SCHEDULE_TZ, "i-HH") === "1-06";
+  return formatInTimeZone(now, SCHEDULE_TZ, "i") === "1";
 }
 
 export function getCurrentBrusselsWeek(now: Date) {
