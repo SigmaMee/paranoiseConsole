@@ -1,26 +1,16 @@
+import { ARTWORK_LABEL_CONFIG, ARTWORK_LABEL_LAYOUT } from "@/lib/artwork-label-config";
+
 export const ARTWORK_SIZE = 1080;
 export const STORY_ARTWORK_WIDTH = 1080;
 export const STORY_ARTWORK_HEIGHT = 1920;
 
-const TAG_EDGE_OFFSET = 40;
-const TAG_MIN_WIDTH = 360;
 const TAG_BORDER = 4;
 const TAG_PADDING = 8;
-const TAG_HEADER_HEIGHT = 64;
-const TAG_BODY_HEIGHT = 104;
 const TAG_DIVIDER_HEIGHT = 4;
 const TAG_CONTENT_INSET = TAG_BORDER + TAG_PADDING;
-const CONTENT_SCALE = 1.1;
-const BASE_LOGO_WIDTH = 156;
-const BASE_LOGO_HEIGHT = 38;
-const LOGO_WIDTH = BASE_LOGO_WIDTH * CONTENT_SCALE;
-const LOGO_HEIGHT = BASE_LOGO_HEIGHT * CONTENT_SCALE;
-const BASE_MAIN_FONT_SIZE = 36;
-const BASE_FOOTER_FONT_SIZE = 24;
-const BASE_CITY_FONT_SIZE = 22;
-const MAIN_FONT_SIZE = BASE_MAIN_FONT_SIZE * CONTENT_SCALE;
-const FOOTER_FONT_SIZE = BASE_FOOTER_FONT_SIZE * CONTENT_SCALE;
-const CITY_FONT_SIZE = BASE_CITY_FONT_SIZE * CONTENT_SCALE;
+const LOGO_WIDTH = ARTWORK_LABEL_LAYOUT.logoWidth;
+const LOGO_HEIGHT = ARTWORK_LABEL_LAYOUT.logoHeight;
+const TAG_HEADER_HEIGHT = ARTWORK_LABEL_LAYOUT.headerHeight;
 
 type ArtworkTheme = {
   name: ArtworkThemeName;
@@ -124,37 +114,22 @@ function drawEpisodeTag(
   const footer = formatArtworkDateTime(details.startsAt, details.endsAt);
 
   context.textBaseline = "alphabetic";
-  context.font = `500 ${BASE_MAIN_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
-  const baseProducerMetrics = context.measureText(producerName);
-  const baseShowMetrics = context.measureText(radioShow);
-  context.font = `500 ${MAIN_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
+  context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.mainFontSize}px "Favoritpro", Arial, sans-serif`;
   const producerMetrics = context.measureText(producerName);
   const showMetrics = context.measureText(radioShow);
-  context.font = `500 ${BASE_CITY_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
-  const baseCityMetrics = context.measureText(city);
-  context.font = `500 ${CITY_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
+  context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.cityFontSize}px "Favoritpro", Arial, sans-serif`;
   const cityMetrics = context.measureText(city);
-  context.font = `500 ${FOOTER_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
+  context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.metaFontSize}px "Favoritpro", Arial, sans-serif`;
   const footerMetrics = context.measureText(footer);
 
-  const headerHeight = TAG_HEADER_HEIGHT + (LOGO_HEIGHT - BASE_LOGO_HEIGHT);
-  const cityHeight = 34 + visibleTextHeight(cityMetrics) - visibleTextHeight(baseCityMetrics);
+  const cityHeight = ARTWORK_LABEL_LAYOUT.cityHeight;
   const cityWidth = Math.ceil(cityMetrics.width + TAG_PADDING * 2);
-  const headerWidth = TAG_CONTENT_INSET + LOGO_WIDTH + 12 + cityWidth + TAG_CONTENT_INSET;
-  const contentWidth = Math.max(producerMetrics.width, showMetrics.width, footerMetrics.width)
-    + TAG_CONTENT_INSET * 2;
-  const tagWidth = Math.ceil(Math.max(TAG_MIN_WIDTH, headerWidth, contentWidth));
-  const previousBodyPadding = (TAG_BODY_HEIGHT - 42 - visibleTextHeight(baseShowMetrics)) / 2;
-  const previousLineGap = 42 - visibleTextHeight(baseProducerMetrics);
-  const lineOffset = visibleTextHeight(producerMetrics) + previousLineGap;
-  const bodyHeight = previousBodyPadding * 2 + lineOffset + visibleTextHeight(showMetrics);
-  const footerTextHeight = visibleTextHeight(footerMetrics);
-  const footerHeight = TAG_DIVIDER_HEIGHT + TAG_PADDING + footerTextHeight + TAG_PADDING + TAG_BORDER;
-  const tagHeight = headerHeight + bodyHeight + footerHeight;
-  const tagX = ARTWORK_SIZE - TAG_EDGE_OFFSET - tagWidth;
-  const tagY = ARTWORK_SIZE - TAG_EDGE_OFFSET - tagHeight;
-  const headerDividerY = tagY + headerHeight - TAG_DIVIDER_HEIGHT;
-  const footerDividerY = tagY + headerHeight + bodyHeight;
+  const tagWidth = ARTWORK_LABEL_LAYOUT.width;
+  const tagHeight = ARTWORK_LABEL_LAYOUT.height;
+  const tagX = ARTWORK_LABEL_CONFIG.x;
+  const tagY = ARTWORK_LABEL_CONFIG.y;
+  const headerDividerY = tagY + TAG_HEADER_HEIGHT - TAG_DIVIDER_HEIGHT;
+  const footerDividerY = tagY + TAG_HEADER_HEIGHT + ARTWORK_LABEL_LAYOUT.bodyHeight;
 
   context.fillStyle = theme.background;
   context.fillRect(tagX, tagY, tagWidth, tagHeight);
@@ -173,32 +148,40 @@ function drawEpisodeTag(
   context.drawImage(
     logo,
     tagX + TAG_CONTENT_INSET,
-    tagY + (headerHeight - TAG_DIVIDER_HEIGHT - LOGO_HEIGHT) / 2,
+    tagY + (TAG_HEADER_HEIGHT - TAG_DIVIDER_HEIGHT - LOGO_HEIGHT) / 2,
     LOGO_WIDTH,
     LOGO_HEIGHT,
   );
 
   const cityX = tagX + tagWidth - TAG_CONTENT_INSET - cityWidth;
-  const cityY = tagY + (headerHeight - TAG_DIVIDER_HEIGHT - cityHeight) / 2;
+  const cityY = tagY + (TAG_HEADER_HEIGHT - TAG_DIVIDER_HEIGHT - cityHeight) / 2;
   context.fillRect(cityX, cityY, cityWidth, cityHeight);
   context.fillStyle = theme.background;
-  context.font = `500 ${CITY_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
+  context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.cityFontSize}px "Favoritpro", Arial, sans-serif`;
   context.textAlign = "center";
   const cityBaseline = cityY + (cityHeight - visibleTextHeight(cityMetrics)) / 2 + cityMetrics.actualBoundingBoxAscent;
   context.fillText(city, cityX + cityWidth / 2, cityBaseline);
 
   context.fillStyle = theme.foreground;
   context.textAlign = "left";
-  context.font = `500 ${MAIN_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
+  context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.mainFontSize}px "Favoritpro", Arial, sans-serif`;
   const bodyTop = headerDividerY + TAG_DIVIDER_HEIGHT;
-  const producerTop = bodyTop + previousBodyPadding;
-  context.fillText(producerName, tagX + TAG_CONTENT_INSET, visibleTextBaseline(producerTop, producerMetrics));
-  const showTop = producerTop + lineOffset;
-  context.fillText(radioShow, tagX + TAG_CONTENT_INSET, visibleTextBaseline(showTop, showMetrics));
+  const bodyContentHeight = visibleTextHeight(producerMetrics) + visibleTextHeight(showMetrics);
+  const lineGap = ARTWORK_LABEL_CONFIG.mainFontSize * 1.3 - visibleTextHeight(producerMetrics);
+  const producerTop = bodyTop + (ARTWORK_LABEL_LAYOUT.bodyHeight - bodyContentHeight - lineGap) / 2;
+  const contentMaxWidth = tagWidth - TAG_CONTENT_INSET * 2;
+  context.fillText(producerName, tagX + TAG_CONTENT_INSET, visibleTextBaseline(producerTop, producerMetrics), contentMaxWidth);
+  const showTop = producerTop + visibleTextHeight(producerMetrics) + lineGap;
+  context.fillText(radioShow, tagX + TAG_CONTENT_INSET, visibleTextBaseline(showTop, showMetrics), contentMaxWidth);
 
-  const footerTop = footerDividerY + TAG_DIVIDER_HEIGHT + TAG_PADDING;
-  context.font = `500 ${FOOTER_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
-  context.fillText(footer, tagX + TAG_CONTENT_INSET, visibleTextBaseline(footerTop, footerMetrics));
+  const footerTop = footerDividerY + TAG_DIVIDER_HEIGHT + ARTWORK_LABEL_CONFIG.footerPadding;
+  context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.metaFontSize}px "Favoritpro", Arial, sans-serif`;
+  context.fillText(
+    footer,
+    tagX + ARTWORK_LABEL_CONFIG.footerPadding,
+    visibleTextBaseline(footerTop, footerMetrics),
+    tagWidth - ARTWORK_LABEL_CONFIG.footerPadding * 2,
+  );
 }
 
 export async function createShowArtwork(
@@ -214,8 +197,8 @@ export async function createShowArtwork(
     const [sourceImage, logo] = await Promise.all([
       loadBrowserImage(sourceUrl),
       loadBrowserImage(theme.logoPath),
-      document.fonts.load(`500 ${MAIN_FONT_SIZE}px "Favoritpro"`),
-      document.fonts.load(`500 ${FOOTER_FONT_SIZE}px "Favoritpro"`),
+      document.fonts.load(`${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.mainFontSize}px "Favoritpro"`),
+      document.fonts.load(`${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.metaFontSize}px "Favoritpro"`),
     ]);
     const canvas = document.createElement("canvas");
     canvas.width = ARTWORK_SIZE;
