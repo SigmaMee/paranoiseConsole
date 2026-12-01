@@ -1,0 +1,206 @@
+.page {
+  --legal-color-background: #0b0b0b;
+  --legal-color-surface: #131313;
+  --legal-color-text: #f5f5f5;
+  --legal-color-muted: #b7b7b7;
+  --legal-color-border: #343434;
+  --legal-color-accent: #44c8f5;
+  --legal-space-xs: 0.5rem;
+  --legal-space-sm: 0.75rem;
+  --legal-space-md: 1rem;
+  --legal-space-lg: 1.5rem;
+  --legal-space-xl: 2rem;
+  --legal-space-2xl: 3rem;
+  --legal-content-width: 46rem;
+  --legal-border-width: 0.0625rem;
+  --legal-focus-width: 0.125rem;
+  --legal-radius: 0.5rem;
+  --legal-font-small: 0.875rem;
+  --legal-font-body: 1rem;
+  --legal-font-heading: clamp(2rem, 8vw, 4rem);
+  --legal-line-height: 1.65;
+
+  min-height: 100vh;
+  background: var(--legal-color-background);
+  color: var(--legal-color-text);
+}
+
+.header,
+.main,
+.footer {
+  width: min(100% - (var(--legal-space-lg) * 2), var(--legal-content-width));
+  margin-inline: auto;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--legal-space-lg);
+  padding-block: var(--legal-space-lg);
+  border-bottom: var(--legal-border-width) solid var(--legal-color-border);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--legal-space-sm);
+}
+
+.logo {
+  width: auto;
+  height: 1.75rem;
+}
+
+.productName,
+.eyebrow,
+.updated,
+.nav,
+.footer {
+  font-size: var(--legal-font-small);
+}
+
+.productName,
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.productName,
+.updated,
+.footer {
+  color: var(--legal-color-muted);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--legal-space-md);
+}
+
+.nav a,
+.main a,
+.footer a {
+  color: var(--legal-color-accent);
+  text-decoration: underline;
+  text-decoration-thickness: var(--legal-border-width);
+  text-underline-offset: 0.2em;
+}
+
+.nav a[aria-current="page"] {
+  color: var(--legal-color-text);
+  text-decoration: none;
+}
+
+.nav a:focus-visible,
+.main a:focus-visible,
+.footer a:focus-visible,
+.brand:focus-visible {
+  outline: var(--legal-focus-width) solid var(--legal-color-accent);
+  outline-offset: var(--legal-space-xs);
+  border-radius: var(--legal-radius);
+}
+
+.main {
+  padding-block: var(--legal-space-2xl);
+}
+
+.eyebrow {
+  margin-bottom: var(--legal-space-sm);
+  color: var(--legal-color-accent);
+}
+
+.title {
+  max-width: 12ch;
+  font-size: var(--legal-font-heading);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.updated {
+  margin-top: var(--legal-space-md);
+}
+
+.intro {
+  margin-top: var(--legal-space-xl);
+  padding: var(--legal-space-lg);
+  border: var(--legal-border-width) solid var(--legal-color-border);
+  border-radius: var(--legal-radius);
+  background: var(--legal-color-surface);
+  font-size: 1.125rem;
+  line-height: 1.55;
+}
+
+.content {
+  display: grid;
+  gap: var(--legal-space-xl);
+  margin-top: var(--legal-space-2xl);
+  font-size: var(--legal-font-body);
+  line-height: var(--legal-line-height);
+}
+
+.section {
+  display: grid;
+  gap: var(--legal-space-sm);
+}
+
+.section h2 {
+  font-size: 1.35rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.section h3 {
+  margin-top: var(--legal-space-xs);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.section p,
+.section li {
+  color: var(--legal-color-muted);
+}
+
+.section ul {
+  display: grid;
+  gap: var(--legal-space-xs);
+  padding-left: var(--legal-space-lg);
+}
+
+.section strong {
+  color: var(--legal-color-text);
+  font-weight: 500;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--legal-space-md);
+  padding-block: var(--legal-space-lg);
+  border-top: var(--legal-border-width) solid var(--legal-color-border);
+}
+
+@media (max-width: 40rem) {
+  .header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .nav {
+    justify-content: flex-start;
+  }
+
+  .main {
+    padding-block: var(--legal-space-xl);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    scroll-behavior: auto;
+  }
+}
