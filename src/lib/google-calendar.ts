@@ -1,5 +1,6 @@
 import { calendar_v3, google } from "googleapis";
 import { getReferenceNow } from "@/lib/reference-time";
+import { renamedResidentEventTitle } from "@/lib/resident-calendar-title.mjs";
 
 export type UpcomingShow = {
   id: string;
@@ -88,17 +89,6 @@ type CalendarRenameSnapshot = {
   summary: string | null | undefined;
   description: string | null | undefined;
 };
-
-function renamedResidentEventTitle(title: string, currentResidentName: string, nextResidentName: string) {
-  const separator = /\s+[-–—]\s+/.exec(title.trim());
-  if (!separator) {
-    return normalizeTitle(title) === normalizeTitle(currentResidentName)
-      ? nextResidentName
-      : `${nextResidentName} — ${title.trim()}`;
-  }
-  const showName = title.trim().slice(separator.index + separator[0].length).trim();
-  return showName ? `${nextResidentName} — ${showName}` : nextResidentName;
-}
 
 function replaceSlug(value: string | null | undefined, currentSlug: string, nextSlug: string) {
   return value?.split(currentSlug).join(nextSlug) ?? value;
