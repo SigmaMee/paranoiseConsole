@@ -1,6 +1,6 @@
 import { calendar_v3, google } from "googleapis";
 import { getReferenceNow } from "@/lib/reference-time";
-import { renamedResidentEventTitle } from "@/lib/resident-calendar-title.mjs";
+import { calendarRenameTargetIds, renamedResidentEventTitle } from "@/lib/resident-calendar-title.mjs";
 
 export type UpcomingShow = {
   id: string;
@@ -113,7 +113,7 @@ export async function renameFutureResidentCalendarEvents(params: {
 }): Promise<CalendarRenameSnapshot[]> {
   const { calendar, calendarId } = getCalendarClient("https://www.googleapis.com/auth/calendar.events");
   const emailSet = new Set(params.residentEmails.map((email) => email.trim().toLowerCase()).filter(Boolean));
-  const snapshots: CalendarRenameSnapshot[] = [];
+  const matchingEvents: calendar_v3.Schema$Event[] = [];
   let pageToken: string | undefined;
 
   do {
@@ -130,10 +130,16 @@ export async function renameFutureResidentCalendarEvents(params: {
       const title = event.summary?.trim();
       const belongsToResident = (event.attendees || []).some((attendee) => emailSet.has(attendee.email?.trim().toLowerCase() || ""));
       if (!eventId || !title || !belongsToResident || /^guest mix\b/i.test(title)) continue;
-      snapshots.push({ id: eventId, summary: event.summary, description: event.description });
+      matchingEvents.push(event);
     }
     pageToken = response.data.nextPageToken || undefined;
   } while (pageToken);
+
+  const snapshots: CalendarRenameSnapshot[] = [];
+  for (const eventId of calendarRenameTargetIds(matchingEvents)) {
+    const { data: event } = await calendar.events.get({ calendarId, eventId });
+    snapshots.push({ id: eventId, summary: event.summary, description: event.description });
+  }
 
   const updated: CalendarRenameSnapshot[] = [];
   try {

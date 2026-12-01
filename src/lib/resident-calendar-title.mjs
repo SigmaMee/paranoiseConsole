@@ -13,3 +13,10 @@ export function renamedResidentEventTitle(title, currentResidentName, nextReside
   const showName = trimmedTitle.slice(separator.index + separator[0].length).trim();
   return showName ? `${nextResidentName} - ${showName}` : nextResidentName;
 }
+
+export function calendarRenameTargetIds(events) {
+  return [...new Set(events.flatMap((event) => {
+    const targetId = event.recurringEventId || event.id;
+    return targetId ? [targetId] : [];
+  }))];
+}
