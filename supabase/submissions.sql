@@ -13,8 +13,10 @@ create table if not exists public.submissions (
   submitted_tags text[],
   ftp_status text not null,
   drive_status text not null,
+  centova_status text check (centova_status in ('success', 'failed')),
   ftp_message text not null,
-  drive_message text not null
+  drive_message text not null,
+  centova_message text
 );
 
 alter table if exists public.submissions
@@ -55,6 +57,13 @@ alter table if exists public.submissions
 
 alter table if exists public.submissions
   add column if not exists r2_audio_deleted_at timestamptz;
+
+alter table if exists public.submissions
+  add column if not exists centova_status text
+    check (centova_status in ('success', 'failed'));
+
+alter table if exists public.submissions
+  add column if not exists centova_message text;
 
 create index if not exists submissions_created_at_idx
   on public.submissions (created_at desc);

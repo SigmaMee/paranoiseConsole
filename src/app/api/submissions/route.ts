@@ -427,6 +427,31 @@ async function getProducerFolderNameFromProfilesTable(user: {
   };
 }
 
+async function getPreviousSuccessfulAudioFilenames(
+  producerEmail: string,
+  currentAudioFilename: string,
+) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("submissions")
+    .select("audio_filename")
+    .ilike("producer_email", producerEmail)
+    .eq("ftp_status", "success")
+    .neq("audio_filename", currentAudioFilename)
+    .order("created_at", { ascending: false })
+    .limit(10);
+
+  if (error) {
+    throw new Error(`Failed to load previous playlist tracks: ${error.message}`);
+  }
+
+  return Array.from(new Set(
+    (data || [])
+      .map((row) => row.audio_filename?.trim())
+      .filter((filename): filename is string => Boolean(filename)),
+  ));
+}
+
 // ---------------------------------------------------------------------------
 // POST handler
 // ---------------------------------------------------------------------------
@@ -621,6 +646,9 @@ export async function POST(request: Request) {
     });
     const producerFolderName = producerProfile.folderName;
     const producerPlaylistName = producerProfile.playlistName;
+    const previousAudioFilenames = audioObjectKey
+      ? await getPreviousSuccessfulAudioFilenames(producerEmail, audioFilename)
+      : [];
 
     let ftpResult;
     let driveResult;
@@ -736,6 +764,7 @@ export async function POST(request: Request) {
           audioUploadName,
           persistedShowStart,
           producerFolderName,
+          previousAudioFilenames,
         );
       }
     } else if (uploadType === "description") {
@@ -873,6 +902,7 @@ export async function POST(request: Request) {
           uploadedAudioFilename,
           persistedShowStart,
           producerFolderName,
+          previousAudioFilenames,
         );
       }
     } else {
@@ -946,8 +976,10 @@ export async function POST(request: Request) {
         submittedTags: tags,
         ftpStatus: ftpResult.success ? "success" : "failed",
         driveStatus: driveResult.success ? "success" : "failed",
+        centovaStatus: centovaResult ? (centovaResult.success ? "success" : "failed") : null,
         ftpMessage: ftpResult.message,
         driveMessage: driveResult.message,
+        centovaMessage: centovaResult?.message || null,
       });
     } catch (error) {
       console.error("[SUBMISSIONS_TRACE_PERSIST_FAILED]", {

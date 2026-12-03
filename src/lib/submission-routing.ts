@@ -32,8 +32,10 @@ export type PersistPayload = {
   submittedTags?: string[];
   ftpStatus: "success" | "failed";
   driveStatus: "success" | "failed";
+  centovaStatus?: "success" | "failed" | null;
   ftpMessage: string;
   driveMessage: string;
+  centovaMessage?: string | null;
 };
 
 export type EpisodeState = {
@@ -676,12 +678,32 @@ export async function persistSubmissionStatus(payload: PersistPayload) {
         : null,
     ftp_status: payload.ftpStatus,
     drive_status: payload.driveStatus,
+    centova_status: payload.centovaStatus || null,
     ftp_message: payload.ftpMessage,
     drive_message: payload.driveMessage,
+    centova_message: payload.centovaMessage || null,
     mixcloud: mixcloudStatus,
   };
 
   const { error } = await supabase.from("submissions").insert(baseInsert);
+
+  const missingCentovaColumns =
+    error?.message?.toLowerCase().includes('column "centova_status"') ||
+    error?.message?.toLowerCase().includes('column "centova_message"');
+
+  if (missingCentovaColumns) {
+    const {
+      centova_status: _centovaStatus,
+      centova_message: _centovaMessage,
+      ...compatibleInsert
+    } = baseInsert;
+    void _centovaStatus;
+    void _centovaMessage;
+    const { error: compatibilityError } = await supabase.from("submissions").insert(compatibleInsert);
+
+    if (!compatibilityError) return;
+    throw new Error(compatibilityError.message);
+  }
 
   const missingAiringColumns =
     error?.message?.toLowerCase().includes('column "producer_profile_id"') ||

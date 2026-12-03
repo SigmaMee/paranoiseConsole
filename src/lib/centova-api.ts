@@ -1,4 +1,5 @@
 import { formatInTimeZone } from "date-fns-tz";
+import { retryWithBackoff } from "@/lib/retry-with-backoff.mjs";
 
 function getRequiredEnv(name: string) {
   const value = process.env[name];
@@ -321,37 +322,13 @@ export async function addAudioToPlaylist(
 
     await parseCentovaJsonResponse(response);
 
-    const clearParams = new URLSearchParams({
-      xm: "server.playlist",
-      f: "json",
-      "a[username]": username,
-      "a[password]": password,
-      "a[action]": "remove",
-      "a[playlistname]": playlistName,
-      // Centova treats these values as search terms. An empty track path
-      // matches every track currently assigned to the playlist.
-      "a[trackpath]": "",
-    });
-
-    let clearWarning: string | null = null;
-    try {
-      const clearResponse = await fetch(`${apiUrl}?${clearParams.toString()}`, {
-        method: "POST",
-      });
-
-      await parseCentovaJsonResponse(clearResponse);
-    } catch (error) {
-      clearWarning = error instanceof Error ? error.message : "Unknown error";
-      console.warn(`Failed to clear Centova playlist ${playlistName}: ${clearWarning}`);
-    }
-
     const trackPathCandidates = [
-      audioFilename,
       `${producerFolderName}/${audioFilename}`,
+      audioFilename,
     ].filter((value, index, array) => array.indexOf(value) === index);
 
-    let lastError = "No matching tracks found";
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    return await retryWithBackoff(async (attempt: number) => {
+      let lastError = "No matching tracks found";
       for (const trackPath of trackPathCandidates) {
         const addParams = new URLSearchParams({
           xm: "server.playlist",
@@ -371,22 +348,18 @@ export async function addAudioToPlaylist(
         if (addData.type === "success") {
           return {
             success: true,
-            message: clearWarning
-              ? `Imported and added ${audioFilename} to playlist ${playlistName} (trackpath: ${trackPath}); playlist clear failed: ${clearWarning}`
-              : `Cleared playlist ${playlistName}, then imported and added ${audioFilename} (trackpath: ${trackPath})`,
+            message: `Imported and added ${audioFilename} to playlist ${playlistName} on attempt ${attempt} (trackpath: ${trackPath})`,
           };
         }
 
         lastError = addData.response?.message || "Failed to add track to playlist";
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-
-    return {
-      success: false,
-      message: `Reindex completed but track add failed for ${audioFilename}: ${lastError}`,
-    };
+      return {
+        success: false,
+        message: `Reindex completed but track add attempt ${attempt} failed for ${audioFilename}: ${lastError}`,
+      };
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return {
@@ -394,6 +367,47 @@ export async function addAudioToPlaylist(
       message: `Failed to add audio to playlist: ${message}`,
     };
   }
+}
+
+async function removePreviousAudioFromPlaylist(
+  playlistName: string,
+  previousAudioFilenames: string[],
+): Promise<CentovaPlaylistUpdateResult> {
+  if (previousAudioFilenames.length === 0) {
+    return { success: true, message: "No previous playlist tracks required removal." };
+  }
+
+  const apiUrl = getRequiredEnv("CENTOVA_API_URL");
+  const username = getRequiredEnv("CENTOVA_USERNAME");
+  const password = getRequiredEnv("CENTOVA_PASSWORD");
+  const uniqueFilenames = Array.from(new Set(previousAudioFilenames.filter(Boolean)));
+
+  for (const filename of uniqueFilenames) {
+    const params = new URLSearchParams({
+      xm: "server.playlist",
+      f: "json",
+      "a[username]": username,
+      "a[password]": password,
+      "a[action]": "remove",
+      "a[playlistname]": playlistName,
+      "a[trackpath]": filename,
+    });
+    const response = await fetch(`${apiUrl}?${params.toString()}`, { method: "POST" });
+
+    try {
+      await parseCentovaJsonResponse(response);
+    } catch (error) {
+      return {
+        success: false,
+        message: `New audio was attached, but previous track ${filename} could not be removed: ${error instanceof Error ? error.message : "Unknown error"}`,
+      };
+    }
+  }
+
+  return {
+    success: true,
+    message: `Removed ${uniqueFilenames.length} previous track${uniqueFilenames.length === 1 ? "" : "s"} after attaching the replacement.`,
+  };
 }
 
 export async function schedulePlaylist(
@@ -493,6 +507,7 @@ export async function updateShowPlaylist(
   audioFilename: string,
   showStartAt: string,
   producerFolderName = playlistName,
+  previousAudioFilenames: string[] = [],
 ): Promise<CentovaPlaylistUpdateResult> {
   try {
     const playlist = await getCentovaPlaylistByName(playlistName);
@@ -509,6 +524,17 @@ export async function updateShowPlaylist(
       return addResult;
     }
 
+    // Keep the existing programme intact until Centova confirms that the new
+    // track is indexed and attached. This avoids emptying a working playlist
+    // during a transient media-library delay.
+    const cleanupResult = await removePreviousAudioFromPlaylist(
+      playlist.title,
+      previousAudioFilenames.filter((filename) => filename !== audioFilename),
+    );
+    if (!cleanupResult.success) {
+      return cleanupResult;
+    }
+
     // Schedule the playlist for the show time
     const scheduleResult = await schedulePlaylist(playlist.id, showStartAt);
     if (!scheduleResult.success) {
@@ -517,7 +543,7 @@ export async function updateShowPlaylist(
 
     return {
       success: true,
-      message: `Updated Centova playlist "${playlist.title}" with audio and scheduled for show time`,
+      message: `Updated Centova playlist "${playlist.title}" with ${audioFilename}, cleaned previous tracks, and scheduled it for the show time`,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
