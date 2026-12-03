@@ -331,7 +331,21 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       const scheduledArtworkKeys = new Set(Object.values(scheduledShowsForWeek).flatMap((shows) =>
         shows.flatMap((show) => show.attendeeEmails.map((email) => `${email.toLowerCase()}|${canonicalShowStart(show.startsAt)}`)),
       ));
-      const pictureRows = await Promise.all((data || []).map(async (row): Promise<CalendarPicture | null> => {
+      const newestActualArtworkByShow = new Map<string, NonNullable<typeof data>[number]>();
+      for (const row of data || []) {
+        if (row.sharing_placeholder || !row.image_filename || !row.show_start_at) continue;
+        const key = `${String(row.producer_email || "").toLowerCase()}|${canonicalShowStart(row.show_start_at)}`;
+        const current = newestActualArtworkByShow.get(key);
+        if (!current || String(row.created_at || "") > String(current.created_at || "")) {
+          newestActualArtworkByShow.set(key, row);
+        }
+      }
+      const visiblePictureData = (data || []).filter((row) => {
+        if (row.sharing_placeholder || !row.image_filename || !row.show_start_at) return true;
+        const key = `${String(row.producer_email || "").toLowerCase()}|${canonicalShowStart(row.show_start_at)}`;
+        return newestActualArtworkByShow.get(key)?.id === row.id;
+      });
+      const pictureRows = await Promise.all(visiblePictureData.map(async (row): Promise<CalendarPicture | null> => {
         const filename = typeof row.image_filename === "string" ? row.image_filename.trim() : "";
         const dateIso = typeof row.airing_date === "string" ? row.airing_date : "";
         if (!filename || !dateIso || typeof row.id !== "string") return null;

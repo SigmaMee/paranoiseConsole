@@ -441,24 +441,43 @@ export async function routeImageToDrive(
       }
     }
 
-    const createdFile = await drive.files.create({
-      requestBody: {
-        name: uploadName,
-        parents: [folderId],
-      },
-      media: {
-        mimeType: image.type || "application/octet-stream",
-        body: Readable.from(bytes),
-      },
-      fields: "id,name",
+    const escapedUploadName = uploadName.replace(/'/g, "\\'");
+    const existingFiles = await drive.files.list({
+      q: `'${folderId}' in parents and name='${escapedUploadName}' and trashed=false`,
+      fields: "files(id)",
+      pageSize: 10,
       supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
     });
+    const existingFileId = existingFiles.data.files?.find((file) => file.id)?.id;
+    const storedFile = existingFileId
+      ? await drive.files.update({
+          fileId: existingFileId,
+          media: {
+            mimeType: image.type || "application/octet-stream",
+            body: Readable.from(bytes),
+          },
+          fields: "id,name",
+          supportsAllDrives: true,
+        })
+      : await drive.files.create({
+          requestBody: {
+            name: uploadName,
+            parents: [folderId],
+          },
+          media: {
+            mimeType: image.type || "application/octet-stream",
+            body: Readable.from(bytes),
+          },
+          fields: "id,name",
+          supportsAllDrives: true,
+        });
 
     return {
       success: true,
       destination: "google-drive",
       message: `Cover uploaded to Google Drive as ${uploadName}`,
-      externalId: createdFile.data.id || undefined,
+      externalId: storedFile.data.id || undefined,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Google Drive upload failed";
@@ -523,18 +542,30 @@ export async function routeTextToDrive(
       }
     }
 
-    await drive.files.create({
-      requestBody: {
-        name: uploadName,
-        parents: [folderId],
-      },
-      media: {
-        mimeType: "text/plain",
-        body: Readable.from(bytes),
-      },
-      fields: "id,name",
+    const escapedUploadName = uploadName.replace(/'/g, "\\'");
+    const existingFiles = await drive.files.list({
+      q: `'${folderId}' in parents and name='${escapedUploadName}' and trashed=false`,
+      fields: "files(id)",
+      pageSize: 10,
       supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
     });
+    const existingFileId = existingFiles.data.files?.find((file) => file.id)?.id;
+    if (existingFileId) {
+      await drive.files.update({
+        fileId: existingFileId,
+        media: { mimeType: "text/plain", body: Readable.from(bytes) },
+        fields: "id,name",
+        supportsAllDrives: true,
+      });
+    } else {
+      await drive.files.create({
+        requestBody: { name: uploadName, parents: [folderId] },
+        media: { mimeType: "text/plain", body: Readable.from(bytes) },
+        fields: "id,name",
+        supportsAllDrives: true,
+      });
+    }
 
     return {
       success: true,
@@ -685,7 +716,42 @@ export async function persistSubmissionStatus(payload: PersistPayload) {
     mixcloud: mixcloudStatus,
   };
 
-  const { error } = await supabase.from("submissions").insert(baseInsert);
+  const existingSubmission = payload.showStartAt
+      ? await supabase
+        .from("submissions")
+        .select("id,audio_filename,audio_object_key,audio_ftp_folder,image_filename,image_object_key")
+        .ilike("producer_email", payload.producerEmail)
+        .eq("show_start_at", payload.showStartAt)
+        .eq("sharing_placeholder", false)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : { data: null, error: null };
+
+  if (existingSubmission.error) {
+    throw new Error(existingSubmission.error.message);
+  }
+
+  const persistedValues = existingSubmission.data
+    ? {
+        ...baseInsert,
+        audio_filename: baseInsert.audio_filename || existingSubmission.data.audio_filename,
+        audio_object_key: baseInsert.audio_filename
+          ? baseInsert.audio_object_key
+          : existingSubmission.data.audio_object_key,
+        audio_ftp_folder: baseInsert.audio_filename
+          ? baseInsert.audio_ftp_folder
+          : existingSubmission.data.audio_ftp_folder,
+        image_filename: baseInsert.image_filename || existingSubmission.data.image_filename,
+        image_object_key: baseInsert.image_filename
+          ? baseInsert.image_object_key
+          : existingSubmission.data.image_object_key,
+      }
+    : baseInsert;
+
+  const { error } = existingSubmission.data?.id
+    ? await supabase.from("submissions").update(persistedValues).eq("id", existingSubmission.data.id)
+    : await supabase.from("submissions").insert(baseInsert);
 
   const missingCentovaColumns =
     error?.message?.toLowerCase().includes('column "centova_status"') ||

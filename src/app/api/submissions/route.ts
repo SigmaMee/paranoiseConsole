@@ -107,11 +107,13 @@ async function retainCoverInR2(
   userId: string,
   airingDate: string | null,
   image: File,
+  existingObjectKey?: string | null,
 ) {
   const objectName = stagedObjectKey.split("/").pop();
   if (!objectName) throw new Error("Staged cover key has no object name.");
 
-  const retainedObjectKey = `covers/${userId}/${airingDate || "undated"}/${objectName}`;
+  const retainedObjectKey = existingObjectKey
+    || `covers/${userId}/${airingDate || "undated"}/${objectName}`;
   await r2.send(new PutObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME!,
     Key: retainedObjectKey,
@@ -656,6 +658,7 @@ export async function POST(request: Request) {
     let uploadedImageFilename = optionalImage?.name || "";
     let uploadedAudioFilename = audioObjectKey ? audioFilename : "";
     let retainedImageObjectKey: string | null = null;
+    let existingImageObjectKey: string | null = null;
 
     stage = "calendar:fetch-upcoming";
     const upcomingShows = await getUpcomingShowsByProducerEmail(producerCalendarEmails);
@@ -692,7 +695,7 @@ export async function POST(request: Request) {
     if ((audioObjectKey || optionalImage) && persistedShowStart && episodeAiringDate) {
       stage = "episode:claim-media";
       mediaClaimToken = randomUUID();
-      await claimEpisodeMedia({
+      const episode = await claimEpisodeMedia({
         producerEmail,
         showStartAt: persistedShowStart,
         airingDate: episodeAiringDate,
@@ -700,6 +703,7 @@ export async function POST(request: Request) {
         hasImage: Boolean(optionalImage),
         claimToken: mediaClaimToken,
       });
+      existingImageObjectKey = episode.image_object_key;
     }
 
     stage = "audit:delivery-attempted";
@@ -959,7 +963,7 @@ export async function POST(request: Request) {
       const finalShowStart = persistedShowStart;
       const airingDate = toAiringDateIso(finalShowStart);
       retainedImageObjectKey = imageObjectKey && optionalImage
-        ? await retainCoverInR2(imageObjectKey, user.id, airingDate, optionalImage)
+        ? await retainCoverInR2(imageObjectKey, user.id, airingDate, optionalImage, existingImageObjectKey)
         : null;
       deliveredImageObjectKey = imageDeliverySuccessful ? retainedImageObjectKey : null;
       await persistSubmissionStatus({
