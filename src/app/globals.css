@@ -1546,6 +1546,20 @@ a {
   grid-column: 1 / -1;
 }
 
+.dev-mock-submission {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.dev-mock-submission input {
+  accent-color: var(--orange);
+}
+
 .submission-submit-wrap-single {
   grid-template-columns: minmax(0, 1fr);
 }

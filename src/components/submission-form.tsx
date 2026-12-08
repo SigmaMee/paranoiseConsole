@@ -24,6 +24,7 @@ import {
 } from "@/lib/show-artwork";
 
 const MAX_AUDIO_BYTES = 900 * 1024 * 1024;
+const DEV_MOCK_SUBMISSIONS_AVAILABLE = process.env.NODE_ENV === "development";
 
 const MUSICBRAINZ_GENRE_TAGS = [
   "acid house",
@@ -486,6 +487,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   const [isImageDragging, setIsImageDragging] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [submitAllSuccess, setSubmitAllSuccess] = useState(false);
+  const [isMockSubmissionEnabled, setIsMockSubmissionEnabled] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   // Two-phase progress: [0–70] uploading files to R2, [70–100] server processing
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -1075,6 +1077,38 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     return null;
   }
 
+  function completeSuccessfulSubmission(isUpdate: boolean, explicitImageFile: File | null) {
+    setSubmitAllSuccess(true);
+    setLastSubmitWasUpdate(isUpdate);
+    const audioNowSubmitted = isAudioSubmitted || Boolean(audioFile);
+    const imageNowSubmitted = isImageSubmitted || Boolean(explicitImageFile);
+    if (audioFile) {
+      setPersistedAudioFilename(audioFile.name);
+      setIsAudioSubmitted(true);
+    }
+    if (explicitImageFile) {
+      setIsImageSubmitted(true);
+      imageSubmittedRef.current = true;
+      setPersistedImageFilename(explicitImageFile.name);
+      const persistedPreview = URL.createObjectURL(explicitImageFile);
+      setPersistedImagePreviewUrl((previousPreview) => {
+        if (previousPreview) URL.revokeObjectURL(previousPreview);
+        return persistedPreview;
+      });
+    }
+    initialDescriptionRef.current = description.trim();
+    initialTagsRef.current = selectedTags;
+    setHasPersistedSubmission(true);
+    if (audioNowSubmitted && imageNowSubmitted) setIsSubmissionComplete(true);
+    if (submitAllSuccessTimeoutRef.current !== null) {
+      window.clearTimeout(submitAllSuccessTimeoutRef.current);
+    }
+    submitAllSuccessTimeoutRef.current = window.setTimeout(() => {
+      setSubmitAllSuccess(false);
+      submitAllSuccessTimeoutRef.current = null;
+    }, 60000);
+  }
+
   async function onSubmit() {
     setErrorMessage("");
 
@@ -1082,10 +1116,21 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     if (validationError) { setErrorMessage(validationError); return; }
 
     const isUpdate = hasPersistedSubmission;
+    const explicitImageFile = isFallbackArtwork ? null : imageFile;
+
+    if (isMockSubmissionActive) {
+      setIsLoading(true);
+      setUploadProgress(100);
+      setProgressPhase("processing");
+      completeSuccessfulSubmission(isUpdate, explicitImageFile);
+      setIsLoading(false);
+      resetDraftState(true);
+      return;
+    }
+
     setIsLoading(true);
     setUploadProgress(0);
     setProgressPhase("uploading");
-    const explicitImageFile = isFallbackArtwork ? null : imageFile;
     let storyArtworkFile: File | null = null;
 
     const storySource = artworkSourceRef.current;
@@ -1306,37 +1351,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
         return;
       }
 
-      setSubmitAllSuccess(true);
-      setLastSubmitWasUpdate(isUpdate);
-      const audioNowSubmitted = isAudioSubmitted || Boolean(audioFile);
-      const imageNowSubmitted = isImageSubmitted || Boolean(explicitImageFile);
-      if (audioFile) {
-        setPersistedAudioFilename(audioFile.name);
-        setIsAudioSubmitted(true);
-      }
-      if (explicitImageFile) {
-        setIsImageSubmitted(true);
-        imageSubmittedRef.current = true;
-        setPersistedImageFilename(explicitImageFile.name);
-        const persistedPreview = URL.createObjectURL(explicitImageFile);
-        setPersistedImagePreviewUrl((previousPreview) => {
-          if (previousPreview) URL.revokeObjectURL(previousPreview);
-          return persistedPreview;
-        });
-      }
-      initialDescriptionRef.current = description.trim();
-      initialTagsRef.current = selectedTags;
-      setHasPersistedSubmission(true);
-      if (audioNowSubmitted && imageNowSubmitted) {
-        setIsSubmissionComplete(true);
-      }
-      if (submitAllSuccessTimeoutRef.current !== null) {
-        window.clearTimeout(submitAllSuccessTimeoutRef.current);
-      }
-      submitAllSuccessTimeoutRef.current = window.setTimeout(() => {
-        setSubmitAllSuccess(false);
-        submitAllSuccessTimeoutRef.current = null;
-      }, 60000);
+      completeSuccessfulSubmission(isUpdate, explicitImageFile);
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message || "Submission failed unexpectedly." : "Submission failed unexpectedly.",
@@ -1367,6 +1382,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     || description.trim() !== initialDescriptionRef.current
     || selectedTags.join("\u0000") !== initialTagsRef.current.join("\u0000"),
   );
+  const isMockSubmissionActive = DEV_MOCK_SUBMISSIONS_AVAILABLE && isMockSubmissionEnabled;
 
   useEffect(() => {
     if (hasUnsavedChanges) setSubmitAllSuccess(false);
@@ -1682,6 +1698,17 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
           </div>
 
           <div className={`submission-submit-wrap${onCancelShow ? "" : " submission-submit-wrap-single"}`}>
+            {DEV_MOCK_SUBMISSIONS_AVAILABLE ? (
+              <label className="dev-mock-submission">
+                <input
+                  type="checkbox"
+                  checked={isMockSubmissionEnabled}
+                  onChange={(event) => setIsMockSubmissionEnabled(event.target.checked)}
+                  disabled={isLoading || isEpisodeLocked}
+                />
+                Mock submission — no files or services will be changed
+              </label>
+            ) : null}
             {isSubmissionComplete && !isEpisodeLocked ? (
               <p className="message" role="status">
                 This episode has artwork and audio. You can replace any content until it is published or archived.
@@ -1719,7 +1746,9 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
                 ? hasPersistedSubmission ? "Saving changes..." : "Submitting show..."
                 : submitAllSuccess
                   ? lastSubmitWasUpdate ? "Changes saved." : "Show submitted successfully."
-                  : hasPersistedSubmission ? "Save changes" : "Submit show"}
+                  : hasPersistedSubmission
+                    ? isMockSubmissionActive ? "Mock save changes" : "Save changes"
+                    : isMockSubmissionActive ? "Mock submit show" : "Submit show"}
             </button>
           </div>
         </>
