@@ -1366,8 +1366,18 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
                 </div>
               ) : null}
               {!activeCoverPreviewUrl && isImageSubmitted ? (
-                <div className="cover-preview-card" aria-label="Submitted show artwork">
+                <div
+                  className="cover-preview-card"
+                  aria-label="Submitted show artwork"
+                >
                   <p className="upload-zone-primary">Artwork submitted</p>
+                  {!isEpisodeLocked ? (
+                    <div className="cover-preview-actions">
+                      <button className="btn-tertiary" type="button" onClick={openImagePicker}>
+                        Replace artwork
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               <input

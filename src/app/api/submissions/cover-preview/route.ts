@@ -1,157 +1,109 @@
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
-import { google } from "googleapis";
-import { createClient } from "@/lib/supabase/server";
-import { getGoogleDriveOAuthClientFromStoredToken } from "@/lib/google-drive-oauth";
-import { getDriveWeekdayFolderIdForShowStart } from "@/lib/submission-routing";
 import { getProducerEmail } from "@/lib/producer-identity";
+import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
-function getRequiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
+const r2 = new S3Client({
+  region: "auto",
+  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  credentials: {
+    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+  },
+  requestChecksumCalculation: "WHEN_REQUIRED",
+  responseChecksumValidation: "WHEN_REQUIRED",
+});
 
 function toAiringDateIso(showStart: string) {
   const directMatch = showStart.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (directMatch) {
-    return directMatch[1];
-  }
+  if (directMatch) return directMatch[1];
 
   const parsed = new Date(showStart);
-  if (Number.isNaN(parsed.getTime())) {
-    return null;
-  }
-
-  return parsed.toISOString().slice(0, 10);
-}
-
-function escapeDriveQueryLiteral(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-}
-
-async function getDriveAuth() {
-  const serviceAccountEmail = getRequiredEnv("GOOGLE_SERVICE_ACCOUNT_EMAIL");
-  const privateKey = getRequiredEnv("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY").replace(
-    /\\n/g,
-    "\n",
-  );
-
-  const serviceAccountAuth = new google.auth.JWT({
-    email: serviceAccountEmail,
-    key: privateKey,
-    scopes: ["https://www.googleapis.com/auth/drive.readonly"],
-  });
-
-  const oauthClient = await getGoogleDriveOAuthClientFromStoredToken();
-  if (oauthClient) {
-    try {
-      await oauthClient.getAccessToken();
-      return oauthClient;
-    } catch (error) {
-      const message = error instanceof Error ? error.message.toLowerCase() : "";
-      if (!message.includes("invalid_grant")) {
-        throw error;
-      }
-
-      return serviceAccountAuth;
-    }
-  }
-
-  return serviceAccountAuth;
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
 }
 
 export async function GET(request: Request) {
-  try {
-    const url = new URL(request.url);
-    const showStart = url.searchParams.get("showStart")?.trim() || "";
-    if (!showStart) {
-      return new NextResponse(null, { status: 204 });
-    }
+  const url = new URL(request.url);
+  const showStart = url.searchParams.get("showStart")?.trim() || "";
+  const airingDate = showStart ? toAiringDateIso(showStart) : null;
+  if (!airingDate) return new NextResponse(null, { status: 404 });
 
-    const airingDate = toAiringDateIso(showStart);
-    if (!airingDate) {
-      return new NextResponse(null, { status: 204 });
-    }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+  const producerEmail = getProducerEmail(user);
+  const { data: episode, error: episodeError } = await supabase
+    .from("episodes")
+    .select("image_object_key")
+    .ilike("producer_email", producerEmail)
+    .eq("show_start_at", showStart)
+    .maybeSingle();
 
-    if (!user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  if (episodeError && !episodeError.message.toLowerCase().includes('relation "episodes"')) {
+    return NextResponse.json({ error: "Artwork preview could not be loaded." }, { status: 500 });
+  }
 
-    const { data: rows, error } = await supabase
+  let objectKey = typeof episode?.image_object_key === "string" ? episode.image_object_key.trim() : "";
+
+  if (!objectKey) {
+    const baseSelection = "image_object_key" as const;
+    const { data: exactRows, error: exactError } = await supabase
       .from("submissions")
-      .select("image_filename")
-      .eq("airing_date", airingDate)
-      .ilike("producer_email", getProducerEmail(user))
-      .eq("drive_status", "success")
-      .neq("image_filename", "")
+      .select(baseSelection)
+      .eq("show_start_at", showStart)
+      .ilike("producer_email", producerEmail)
       .order("created_at", { ascending: false })
-      .limit(10);
+      .limit(20);
 
-    if (error || !rows || rows.length === 0) {
-      return new NextResponse(null, { status: 204 });
+    if (exactError) {
+      return NextResponse.json({ error: "Artwork preview could not be loaded." }, { status: 500 });
     }
 
-    const folderId = await getDriveWeekdayFolderIdForShowStart(showStart);
-    const auth = await getDriveAuth();
-    const drive = google.drive({ version: "v3", auth });
-    let matchedFile: { id: string; mimeType?: string | null } | null = null;
+    objectKey = exactRows?.find((row) => typeof row.image_object_key === "string" && row.image_object_key.trim())
+      ?.image_object_key?.trim() || "";
 
-    for (const row of rows) {
-      const filename = typeof row.image_filename === "string" ? row.image_filename.trim() : "";
-      if (!filename) {
-        continue;
+    if (!objectKey) {
+      const { data: fallbackRows, error: fallbackError } = await supabase
+        .from("submissions")
+        .select(baseSelection)
+        .eq("airing_date", airingDate)
+        .ilike("producer_email", producerEmail)
+        .order("created_at", { ascending: false })
+        .limit(20);
+
+      if (fallbackError) {
+        return NextResponse.json({ error: "Artwork preview could not be loaded." }, { status: 500 });
       }
 
-      const escapedName = escapeDriveQueryLiteral(filename);
-      const fileListResponse = await drive.files.list({
-        q: `'${folderId}' in parents and name='${escapedName}' and trashed=false`,
-        fields: "files(id,mimeType,createdTime)",
-        pageSize: 1,
-        orderBy: "createdTime desc",
-        supportsAllDrives: true,
-        includeItemsFromAllDrives: true,
-      });
-
-      const candidate = (fileListResponse.data.files || []).find((item) => Boolean(item.id));
-      if (candidate?.id) {
-        matchedFile = { id: candidate.id, mimeType: candidate.mimeType };
-        break;
-      }
+      objectKey = fallbackRows
+        ?.find((row) => typeof row.image_object_key === "string" && row.image_object_key.trim())
+        ?.image_object_key?.trim() || "";
     }
+  }
 
-    if (!matchedFile?.id) {
-      return new NextResponse(null, { status: 204 });
-    }
+  if (!objectKey) return new NextResponse(null, { status: 404 });
 
-    const mediaResponse = await drive.files.get(
-      {
-        fileId: matchedFile.id,
-        alt: "media",
-        supportsAllDrives: true,
-      },
-      {
-        responseType: "arraybuffer",
-      },
-    );
+  try {
+    const object = await r2.send(new GetObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME!,
+      Key: objectKey,
+    }));
+    if (!object.Body) return new NextResponse(null, { status: 404 });
 
-    const contentType = matchedFile.mimeType || "image/jpeg";
-    return new NextResponse(Buffer.from(mediaResponse.data as ArrayBuffer), {
+    return new NextResponse(object.Body.transformToWebStream(), {
       status: 200,
       headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "private, max-age=60",
+        "Cache-Control": "private, no-store",
+        "Content-Type": object.ContentType || "image/jpeg",
+        ...(object.ContentLength ? { "Content-Length": String(object.ContentLength) } : {}),
       },
     });
   } catch {
-    return new NextResponse(null, { status: 204 });
+    return new NextResponse(null, { status: 404 });
   }
 }
