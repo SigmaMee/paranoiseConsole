@@ -931,29 +931,6 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     if (audioInputRef.current) audioInputRef.current.value = "";
   }
 
-  function clearImageFile(event: MouseEvent<HTMLButtonElement>) {
-    event.preventDefault(); event.stopPropagation();
-    manualArtworkSelectionRef.current = false;
-    if (isImageSubmitted && persistedImagePreviewUrl) {
-      artworkSourceRef.current = null;
-      artworkThemeIndexRef.current = null;
-      setImageFile(null);
-      setIsFallbackArtwork(false);
-      if (imageInputRef.current) imageInputRef.current.value = "";
-      return;
-    }
-    const fallbackSource = residentProfileSourceRef.current;
-    if (fallbackSource && artworkProfile) {
-      void setArtworkSource(fallbackSource, false);
-    } else {
-      artworkSourceRef.current = null;
-      artworkThemeIndexRef.current = null;
-      setImageFile(null);
-      setIsFallbackArtwork(false);
-    }
-    if (imageInputRef.current) imageInputRef.current.value = "";
-  }
-
   async function changeArtworkColor(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
@@ -1553,15 +1530,9 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
                     >
                       Change color
                     </button>
-                    {imagePreviewUrl && !isImageSubmitted ? (
-                      <button className="btn-tertiary" type="button" onClick={clearImageFile}>
-                        Remove artwork
-                      </button>
-                    ) : (
-                      <button className="btn-tertiary" type="button" onClick={openImagePicker}>
-                        Replace artwork
-                      </button>
-                    )}
+                    <button className="btn-tertiary" type="button" onClick={openImagePicker}>
+                      Replace artwork
+                    </button>
                   </div> : null}
                 </div>
               ) : null}
