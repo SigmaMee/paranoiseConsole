@@ -100,6 +100,9 @@ export async function GET(request: Request) {
       headers: {
         "Cache-Control": "private, no-store",
         "Content-Type": object.ContentType || "image/jpeg",
+        ...(object.Metadata?.["artwork-theme"]
+          ? { "X-Artwork-Theme": object.Metadata["artwork-theme"] }
+          : {}),
         ...(object.ContentLength ? { "Content-Length": String(object.ContentLength) } : {}),
       },
     });

@@ -17,7 +17,6 @@ import {
   ARTWORK_THEME_NAMES,
   createShowArtwork,
   createShowStoryArtwork,
-  recolorShowArtwork,
   type ArtworkThemeName,
   type ResidentArtworkProfile,
   type ShowArtworkDetails,
@@ -499,6 +498,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   const submitAllSuccessTimeoutRef = useRef<number | null>(null);
   const residentProfileSourceRef = useRef<File | null>(null);
   const artworkSourceRef = useRef<File | null>(null);
+  const artworkSourceNeedsUploadRef = useRef(false);
   const artworkThemeIndexRef = useRef<number | null>(null);
   const manualArtworkSelectionRef = useRef(false);
   const imageSubmittedRef = useRef(false);
@@ -512,6 +512,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     setArtworkProfile(null);
     residentProfileSourceRef.current = null;
     artworkSourceRef.current = null;
+    artworkSourceNeedsUploadRef.current = false;
     artworkThemeIndexRef.current = null;
     manualArtworkSelectionRef.current = false;
     setIsArtworkGenerating(false);
@@ -723,6 +724,10 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
         }
 
         const objectUrl = URL.createObjectURL(blob);
+        const persistedTheme = response.headers.get("X-Artwork-Theme");
+        if (persistedTheme && ARTWORK_THEME_NAMES.includes(persistedTheme as ArtworkThemeName)) {
+          artworkThemeIndexRef.current = ARTWORK_THEME_NAMES.indexOf(persistedTheme as ArtworkThemeName);
+        }
         setPersistedImagePreviewUrl((prev) => {
           if (prev) {
             URL.revokeObjectURL(prev);
@@ -878,6 +883,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       const themeIndex = Math.floor(Math.random() * ARTWORK_THEME_NAMES.length);
       const generatedArtwork = await generateArtwork(sourceFile, profile, ARTWORK_THEME_NAMES[themeIndex]);
       artworkSourceRef.current = sourceFile;
+      artworkSourceNeedsUploadRef.current = isManualSelection;
       artworkThemeIndexRef.current = themeIndex;
       setImageFile(generatedArtwork);
       setIsFallbackArtwork(!isManualSelection);
@@ -908,7 +914,11 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   }
 
   function openAudioPicker() { audioInputRef.current?.click(); }
-  function openImagePicker() { imageInputRef.current?.click(); }
+  function openImagePicker() {
+    if (!imageInputRef.current) return;
+    imageInputRef.current.value = "";
+    imageInputRef.current.click();
+  }
 
   function onDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>, openPicker: () => void) {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPicker(); }
@@ -947,37 +957,50 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   async function changeArtworkColor(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
-    const sourceFile = artworkSourceRef.current;
+    let sourceFile = artworkSourceRef.current;
     if (isArtworkGenerating || isLoading) return;
 
     setIsArtworkGenerating(true);
     setErrorMessage("");
     try {
-      if (sourceFile && artworkProfile) {
+      let profile = artworkProfile;
+      if (!sourceFile && persistedImagePreviewUrl && selectedShowStart) {
+        const [sourceResponse, loadedProfile] = await Promise.all([
+          fetch(`/api/submissions/artwork-source?showStart=${encodeURIComponent(selectedShowStart)}`, {
+            method: "GET",
+            cache: "no-store",
+          }),
+          profile ? Promise.resolve(profile) : fetchResidentArtworkProfile(),
+        ]);
+        if (sourceResponse.ok && sourceResponse.status !== 204) {
+          const sourceBlob = await sourceResponse.blob();
+          if (sourceBlob.size && sourceBlob.type.startsWith("image/")) {
+            sourceFile = new File([sourceBlob], "artwork-source", { type: sourceBlob.type });
+            artworkSourceRef.current = sourceFile;
+            artworkSourceNeedsUploadRef.current = false;
+          }
+        }
+        if (loadedProfile) {
+          profile = loadedProfile;
+          setArtworkProfile(loadedProfile);
+        }
+      }
+      if (sourceFile && profile) {
         const currentThemeIndex = artworkThemeIndexRef.current ?? 0;
         const nextThemeIndex = (currentThemeIndex + 1) % ARTWORK_THEME_NAMES.length;
         const generatedArtwork = await generateArtwork(
           sourceFile,
-          artworkProfile,
+          profile,
           ARTWORK_THEME_NAMES[nextThemeIndex],
         );
         artworkThemeIndexRef.current = nextThemeIndex;
         setImageFile(generatedArtwork);
       } else {
-        const currentArtwork = imageFile || (
+        throw new Error(
           persistedImagePreviewUrl
-            ? new File(
-                [await (await fetch(persistedImagePreviewUrl)).blob()],
-                persistedImageFilename || "show-artwork.jpg",
-                { type: "image/jpeg" },
-              )
-            : null
+            ? "Replace this artwork once to store its source image before changing colors."
+            : "The artwork source could not be loaded.",
         );
-        if (!currentArtwork) throw new Error("The submitted artwork could not be loaded.");
-        const recolored = await recolorShowArtwork(currentArtwork, currentArtwork.name);
-        artworkThemeIndexRef.current = ARTWORK_THEME_NAMES.indexOf(recolored.themeName);
-        setImageFile(recolored.file);
-        setIsFallbackArtwork(false);
       }
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "The artwork color could not be changed.");
@@ -1132,6 +1155,9 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     setUploadProgress(0);
     setProgressPhase("uploading");
     let storyArtworkFile: File | null = null;
+    const artworkSourceFile = explicitImageFile && artworkSourceNeedsUploadRef.current
+      ? artworkSourceRef.current
+      : null;
 
     const storySource = artworkSourceRef.current;
     const storyThemeIndex = artworkThemeIndexRef.current;
@@ -1192,6 +1218,31 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       }
 
       let storyResult: PresignedFileResult | undefined;
+      let artworkSourceResult: PresignedFileResult | undefined;
+      if (artworkSourceFile) {
+        const sourcePresignResponse = await fetch("/api/submissions/presign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            files: [{
+              field: "image",
+              filename: artworkSourceFile.name,
+              contentType: artworkSourceFile.type || "image/jpeg",
+              size: artworkSourceFile.size,
+              partSizeBytes: PRIMARY_PART_SIZE_BYTES,
+            }],
+          }),
+        });
+        if (!sourcePresignResponse.ok) {
+          const errorData = (await sourcePresignResponse.json().catch(() => ({}))) as Record<string, unknown>;
+          throw new Error(
+            typeof errorData.error === "string" ? errorData.error : "Failed to prepare artwork source upload.",
+          );
+        }
+        const sourcePresignData = (await sourcePresignResponse.json()) as { files: PresignedFileResult[] };
+        artworkSourceResult = sourcePresignData.files[0];
+      }
+
       if (storyArtworkFile) {
         const storyPresignResponse = await fetch("/api/submissions/presign", {
           method: "POST",
@@ -1258,6 +1309,12 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
         );
       }
 
+      if (artworkSourceFile && artworkSourceResult) {
+        uploads.push(
+          uploadFileToR2WithAdaptiveFallback(artworkSourceFile, artworkSourceResult, () => undefined),
+        );
+      }
+
       if (storyArtworkFile && storyResult) {
         uploads.push(
           uploadFileToR2WithAdaptiveFallback(storyArtworkFile, storyResult, () => undefined)
@@ -1291,6 +1348,12 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
         imageObjectKey: imageResult?.objectKey,
         imageFilename: explicitImageFile?.name,
         imageContentType: explicitImageFile?.type,
+        artworkSourceObjectKey: artworkSourceResult?.objectKey,
+        artworkSourceFilename: artworkSourceFile?.name,
+        artworkSourceContentType: artworkSourceFile?.type,
+        artworkTheme: artworkThemeIndexRef.current === null
+          ? undefined
+          : ARTWORK_THEME_NAMES[artworkThemeIndexRef.current],
         storyObjectKey: storyArtworkFile ? storyResult?.objectKey : undefined,
         storyFilename: storyArtworkFile?.name,
         storyContentType: storyArtworkFile?.type,
@@ -1490,7 +1553,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
                     >
                       Change color
                     </button>
-                    {imagePreviewUrl ? (
+                    {imagePreviewUrl && !isImageSubmitted ? (
                       <button className="btn-tertiary" type="button" onClick={clearImageFile}>
                         Remove artwork
                       </button>

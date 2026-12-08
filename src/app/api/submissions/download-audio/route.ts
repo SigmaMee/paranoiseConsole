@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Client } from "basic-ftp";
 import { PassThrough, Writable } from "stream";
 import * as archiver from "archiver";
@@ -192,12 +192,17 @@ export async function POST(request: Request) {
       ftp_message: string | null;
     };
     const allShowSubmissions: DownloadSubmission[] = [];
-    const episodeMetadataByShow = new Map<string, { description: string; tags: string[]; audioSubmitted: boolean }>();
+    const episodeMetadataByShow = new Map<string, {
+      description: string;
+      tags: string[];
+      audioSubmitted: boolean;
+      imageObjectKey: string | null;
+    }>();
     for (const key of showKeys) {
       const [producerEmail, airingDate] = key.split("|");
       const { data: episode } = await adminSupabase
         .from("episodes")
-        .select("description,tags,audio_submitted_at")
+        .select("description,tags,audio_submitted_at,image_object_key")
         .ilike("producer_email", producerEmail)
         .eq("airing_date", airingDate)
         .maybeSingle();
@@ -205,6 +210,7 @@ export async function POST(request: Request) {
         description: typeof episode?.description === "string" ? episode.description : "",
         tags: Array.isArray(episode?.tags) ? episode.tags : [],
         audioSubmitted: Boolean(episode?.audio_submitted_at),
+        imageObjectKey: episode?.image_object_key || null,
       });
       const { data: showSubs, error: showError } = await adminSupabase
         .from("submissions")
@@ -368,6 +374,15 @@ export async function POST(request: Request) {
         requested_airing_date: airingDate,
       });
       if (archiveError) throw archiveError;
+      const sourceKey = episodeMetadataByShow.get(key)?.imageObjectKey;
+      if (sourceKey) {
+        await getR2Client().send(new DeleteObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME!,
+          Key: `${sourceKey}.source`,
+        })).catch((cleanupError: unknown) => {
+          console.warn(`Could not delete archived artwork source ${sourceKey}.source from R2:`, cleanupError);
+        });
+      }
     }
 
     console.log(`ZIP created, size: ${zipBuffer.length} bytes`);

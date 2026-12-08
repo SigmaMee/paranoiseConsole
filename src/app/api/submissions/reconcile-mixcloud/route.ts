@@ -54,7 +54,7 @@ export async function POST() {
     const today = formatInTimeZone(new Date(), "Europe/Brussels", "yyyy-MM-dd");
     const { data, error } = await supabase
       .from("submissions")
-      .select("producer_email,airing_date,audio_filename,audio_object_key,image_filename,mixcloud,mixcloud_url")
+      .select("producer_email,airing_date,audio_filename,audio_object_key,image_filename,image_object_key,mixcloud,mixcloud_url")
       .gte("airing_date", PUBLISH_MONITORING_START)
       .lt("airing_date", today)
       .neq("webflow_status", "published");
@@ -91,6 +91,7 @@ export async function POST() {
       audioFilename: string;
       audioObjectKey: string;
       imageFilename: string;
+      imageObjectKey: string;
       mixcloudUrl: string;
       mixcloudStatus: string;
       residentItemId: string;
@@ -105,6 +106,7 @@ export async function POST() {
         existing.audioFilename ||= audioFilename;
         existing.audioObjectKey ||= String(row.audio_object_key || "");
         existing.imageFilename ||= String(row.image_filename || "");
+        existing.imageObjectKey ||= String(row.image_object_key || "");
         existing.mixcloudUrl ||= String(row.mixcloud_url || "");
         if (row.mixcloud === "published") existing.mixcloudStatus = "published";
       } else if (producerEmail && airingDate && (audioFilename || row.image_filename)) {
@@ -114,6 +116,7 @@ export async function POST() {
           audioFilename,
           audioObjectKey: String(row.audio_object_key || ""),
           imageFilename: String(row.image_filename || ""),
+          imageObjectKey: String(row.image_object_key || ""),
           mixcloudUrl: String(row.mixcloud_url || ""),
           mixcloudStatus: String(row.mixcloud || "not ready"),
           residentItemId: residentByEmail.get(producerEmail.toLowerCase()) || "",
@@ -159,6 +162,13 @@ export async function POST() {
             .eq("audio_object_key", candidate.audioObjectKey);
         } catch (cleanupError) {
           console.warn(`Could not delete reconciled Mixcloud audio ${candidate.audioObjectKey} from R2:`, cleanupError);
+        }
+      }
+      if (candidate.imageObjectKey) {
+        try {
+          await deleteFromR2(`${candidate.imageObjectKey}.source`);
+        } catch (cleanupError) {
+          console.warn(`Could not delete reconciled artwork source ${candidate.imageObjectKey}.source from R2:`, cleanupError);
         }
       }
       results.push({ producer: candidate.producerEmail, status: "reconciled", mixcloudUrl });

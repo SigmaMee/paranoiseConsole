@@ -80,6 +80,14 @@ export async function POST(request: Request) {
         });
         if (episodePublishError) throw episodePublishError;
 
+        if (sub.image_object_key) {
+          try {
+            await deleteFromR2(`${sub.image_object_key}.source`);
+          } catch (err) {
+            console.warn(`Failed to delete artwork source ${sub.image_object_key}.source from R2:`, err);
+          }
+        }
+
         // Delete files from R2 after successful upload
         if (sub.audio_filename) {
           try {

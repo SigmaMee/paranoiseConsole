@@ -108,6 +108,7 @@ async function retainCoverInR2(
   airingDate: string | null,
   image: File,
   existingObjectKey?: string | null,
+  artworkTheme?: string | null,
 ) {
   const objectName = stagedObjectKey.split("/").pop();
   if (!objectName) throw new Error("Staged cover key has no object name.");
@@ -120,12 +121,30 @@ async function retainCoverInR2(
     Body: Buffer.from(await image.arrayBuffer()),
     ContentType: image.type || "application/octet-stream",
     CacheControl: "private, max-age=31536000, immutable",
+    Metadata: artworkTheme ? { "artwork-theme": artworkTheme } : undefined,
   }));
   await r2.send(new DeleteObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME!,
     Key: stagedObjectKey,
   }));
   return retainedObjectKey;
+}
+
+async function retainArtworkSourceInR2(
+  stagedObjectKey: string,
+  retainedCoverObjectKey: string,
+  source: File,
+) {
+  const retainedSourceObjectKey = `${retainedCoverObjectKey}.source`;
+  await r2.send(new PutObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME!,
+    Key: retainedSourceObjectKey,
+    Body: Buffer.from(await source.arrayBuffer()),
+    ContentType: source.type || "application/octet-stream",
+    CacheControl: "private, max-age=31536000, immutable",
+  }));
+  await deleteStagedObject(stagedObjectKey);
+  return retainedSourceObjectKey;
 }
 
 async function validateStagedObject(
@@ -469,6 +488,7 @@ export async function POST(request: Request) {
   let audioDeliverySuccessful = false;
   let imageDeliverySuccessful = false;
   let stagedStoryObjectKey: string | null = null;
+  let stagedArtworkSourceObjectKey: string | null = null;
 
   const logContext: {
     uploadType?: "audio" | "cover" | "description" | "all";
@@ -553,10 +573,18 @@ export async function POST(request: Request) {
 
     const imageObjectKey =
       typeof body.imageObjectKey === "string" ? body.imageObjectKey : null;
+    const artworkSourceObjectKey =
+      typeof body.artworkSourceObjectKey === "string" ? body.artworkSourceObjectKey : null;
+    stagedArtworkSourceObjectKey = artworkSourceObjectKey;
     const imageFilenameRaw =
       typeof body.imageFilename === "string" ? body.imageFilename : "cover.jpg";
     const imageContentTypeRaw =
       typeof body.imageContentType === "string" ? body.imageContentType : "image/jpeg";
+    const artworkSourceFilenameRaw =
+      typeof body.artworkSourceFilename === "string" ? body.artworkSourceFilename : "artwork-source.jpg";
+    const artworkSourceContentTypeRaw =
+      typeof body.artworkSourceContentType === "string" ? body.artworkSourceContentType : "image/jpeg";
+    const artworkTheme = typeof body.artworkTheme === "string" ? body.artworkTheme : null;
     const storyObjectKey =
       typeof body.storyObjectKey === "string" ? body.storyObjectKey : null;
     const storyFilenameRaw =
@@ -570,11 +598,15 @@ export async function POST(request: Request) {
     const imageFilename = imageObjectKey
       ? createSafeImageFilename(imageFilenameRaw, imageContentTypeRaw)
       : "";
+    const artworkSourceFilename = artworkSourceObjectKey
+      ? createSafeImageFilename(artworkSourceFilenameRaw, artworkSourceContentTypeRaw)
+      : "";
     const storyFilename = storyObjectKey
       ? createSafeImageFilename(storyFilenameRaw, storyContentTypeRaw)
       : "";
     const audioContentType = audioContentTypeRaw.toLowerCase();
     const imageContentType = imageContentTypeRaw.toLowerCase();
+    const artworkSourceContentType = artworkSourceContentTypeRaw.toLowerCase();
     const storyContentType = storyContentTypeRaw.toLowerCase();
     stagedStoryObjectKey = storyObjectKey;
 
@@ -588,12 +620,15 @@ export async function POST(request: Request) {
     });
 
     stage = "staging:validate-r2-ownership";
-    const [audioObjectMeta, imageObjectMeta, storyObjectMeta] = await Promise.all([
+    const [audioObjectMeta, imageObjectMeta, artworkSourceObjectMeta, storyObjectMeta] = await Promise.all([
       audioObjectKey
         ? validateStagedObject(audioObjectKey, user.id, "audio", audioFilename, audioContentType)
         : null,
       imageObjectKey
         ? validateStagedObject(imageObjectKey, user.id, "image", imageFilename, imageContentType)
+        : null,
+      artworkSourceObjectKey
+        ? validateStagedObject(artworkSourceObjectKey, user.id, "image", artworkSourceFilename, artworkSourceContentType)
         : null,
       storyObjectKey
         ? validateStagedObject(storyObjectKey, user.id, "image", storyFilename, storyContentType)
@@ -601,8 +636,11 @@ export async function POST(request: Request) {
     ]);
 
     stage = "staging:download-from-r2";
-    const [optionalImage, optionalStoryArtwork] = await Promise.all([
+    const [optionalImage, optionalArtworkSource, optionalStoryArtwork] = await Promise.all([
       imageObjectKey ? downloadFromR2(imageObjectKey, imageContentType, imageFilename) : null,
+      artworkSourceObjectKey
+        ? downloadFromR2(artworkSourceObjectKey, artworkSourceContentType, artworkSourceFilename)
+        : null,
       storyObjectKey ? downloadFromR2(storyObjectKey, storyContentType, storyFilename) : null,
     ]);
 
@@ -714,7 +752,7 @@ export async function POST(request: Request) {
       eventType: "delivery_attempted",
       outcome: "pending",
       uploadType,
-      stagedObjectKeys: [audioObjectKey, imageObjectKey, storyObjectKey].filter(
+      stagedObjectKeys: [audioObjectKey, imageObjectKey, artworkSourceObjectKey, storyObjectKey].filter(
         (objectKey): objectKey is string => Boolean(objectKey),
       ),
       audioFilename,
@@ -725,6 +763,8 @@ export async function POST(request: Request) {
         audio_storage_etag: audioObjectMeta?.eTag ?? null,
         image_size_bytes: imageObjectMeta?.contentLength ?? null,
         image_storage_etag: imageObjectMeta?.eTag ?? null,
+        artwork_source_size_bytes: artworkSourceObjectMeta?.contentLength ?? null,
+        artwork_source_storage_etag: artworkSourceObjectMeta?.eTag ?? null,
         story_size_bytes: storyObjectMeta?.contentLength ?? null,
         story_storage_etag: storyObjectMeta?.eTag ?? null,
         has_description: Boolean(descriptionFileContent),
@@ -963,8 +1003,16 @@ export async function POST(request: Request) {
       const finalShowStart = persistedShowStart;
       const airingDate = toAiringDateIso(finalShowStart);
       retainedImageObjectKey = imageObjectKey && optionalImage
-        ? await retainCoverInR2(imageObjectKey, user.id, airingDate, optionalImage, existingImageObjectKey)
+        ? await retainCoverInR2(imageObjectKey, user.id, airingDate, optionalImage, existingImageObjectKey, artworkTheme)
         : null;
+      if (artworkSourceObjectKey && optionalArtworkSource && retainedImageObjectKey) {
+        await retainArtworkSourceInR2(
+          artworkSourceObjectKey,
+          retainedImageObjectKey,
+          optionalArtworkSource,
+        );
+        stagedArtworkSourceObjectKey = null;
+      }
       deliveredImageObjectKey = imageDeliverySuccessful ? retainedImageObjectKey : null;
       await persistSubmissionStatus({
         producerProfileId: producerProfile.profileId,
@@ -1142,6 +1190,12 @@ export async function POST(request: Request) {
       { status: allSucceeded ? 200 : 207 },
     );
   } catch (error) {
+    if (stagedArtworkSourceObjectKey) {
+      await deleteStagedObject(stagedArtworkSourceObjectKey).catch((cleanupError: unknown) => {
+        console.error("Failed to remove staged artwork source after submission error:", cleanupError);
+      });
+      stagedArtworkSourceObjectKey = null;
+    }
     if (stagedStoryObjectKey) {
       await deleteStagedObject(stagedStoryObjectKey).catch((cleanupError: unknown) => {
         console.error("Failed to remove staged story artwork after submission error:", cleanupError);

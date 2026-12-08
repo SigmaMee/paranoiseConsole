@@ -43,6 +43,15 @@ async function lockPublishedEpisode(
   if (error) throw error;
 }
 
+async function removeArtworkSource(imageObjectKey: string | null) {
+  if (!imageObjectKey) return;
+  try {
+    await deleteFromR2(`${imageObjectKey}.source`);
+  } catch (error) {
+    console.warn(`Could not delete artwork source ${imageObjectKey}.source from R2:`, error);
+  }
+}
+
 function getRequiredEnv(name: string) {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
@@ -145,6 +154,7 @@ async function publishShowFromR2(submissionId: string, workflowRunId: string) {
       selected.show_start_at,
       selected.airing_date,
     );
+    await removeArtworkSource(rows.find((row) => row.image_object_key)?.image_object_key || null);
     return {
       status: "already-published" as const,
       submissionId,
@@ -249,6 +259,7 @@ async function publishShowFromR2(submissionId: string, workflowRunId: string) {
     selected.show_start_at,
     selected.airing_date,
   );
+  await removeArtworkSource(rows.find((row) => row.image_object_key)?.image_object_key || null);
 
   console.info("[MIXCLOUD_WORKFLOW_PUBLISH_COMPLETE]", { submissionId, mixcloudUrl });
   return {
