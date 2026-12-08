@@ -15,6 +15,7 @@ export const ARTWORK_LABEL_LAYOUT = {
   height: 257,
   headerHeight: 68,
   bodyHeight: 133.5,
+  singleLineBodyHeight: 79,
   border: 4,
   dividerHeight: 4,
   contentInset: 12,

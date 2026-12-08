@@ -3,7 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { formatInTimeZone } from "date-fns-tz";
 import { ARTWORK_LABEL_CONFIG, ARTWORK_LABEL_LAYOUT } from "@/lib/artwork-label-config";
-import type { ShowArtworkDetails } from "@/lib/show-artwork";
+import { hasDistinctRadioShow, type ShowArtworkDetails } from "@/lib/show-artwork";
 
 const themes = [
   { background: "#4ec5ec", foreground: "#25282c", logo: "logo-stamp-black.png" },
@@ -56,10 +56,13 @@ export async function createServerShowArtwork(source: Buffer, details: ShowArtwo
   const logo = await readFile(path.join(process.cwd(), "public", "branding", theme.logo));
   const producer = uppercase(details.producerName);
   const radioShow = uppercase(details.radioShow);
+  const showRadioShow = hasDistinctRadioShow(producer, radioShow);
   const city = uppercase(details.city);
   const dateTime = footer(details);
-  const { border, bodyHeight, cityHeight, contentInset, headerHeight, height: tagHeight,
+  const { border, bodyHeight: twoLineBodyHeight, cityHeight, contentInset, headerHeight,
     logoHeight, logoWidth, width: tagWidth } = ARTWORK_LABEL_LAYOUT;
+  const bodyHeight = showRadioShow ? twoLineBodyHeight : ARTWORK_LABEL_LAYOUT.singleLineBodyHeight;
+  const tagHeight = ARTWORK_LABEL_LAYOUT.height - twoLineBodyHeight + bodyHeight;
   const mainTextWidth = tagWidth - contentInset * 2;
   const footerTextWidth = tagWidth - ARTWORK_LABEL_CONFIG.footerPadding * 2;
   const [producerText, showText, cityText, footerText] = await Promise.all([
@@ -72,7 +75,7 @@ export async function createServerShowArtwork(source: Buffer, details: ShowArtwo
   const headerDividerY = headerHeight - ARTWORK_LABEL_LAYOUT.dividerHeight;
   const footerDividerY = headerHeight + bodyHeight;
   const lineGap = Math.max(0, ARTWORK_LABEL_CONFIG.mainFontSize * 1.3 - producerText.height);
-  const bodyTextHeight = producerText.height + lineGap + showText.height;
+  const bodyTextHeight = producerText.height + (showRadioShow ? lineGap + showText.height : 0);
   const producerTop = Math.round(headerHeight + (bodyHeight - bodyTextHeight) / 2);
   const showTop = Math.round(producerTop + producerText.height + lineGap);
   const footerTop = Math.round(footerDividerY + ARTWORK_LABEL_LAYOUT.dividerHeight + ARTWORK_LABEL_CONFIG.footerPadding);
@@ -87,11 +90,15 @@ export async function createServerShowArtwork(source: Buffer, details: ShowArtwo
   </svg>`);
   const label = await sharp(tag).composite([
     { input: producerText.input, left: contentInset, top: producerTop },
-    { input: showText.input, left: contentInset, top: showTop },
+    ...(showRadioShow ? [{ input: showText.input, left: contentInset, top: showTop }] : []),
     { input: cityText.input, left: cityLeft + Math.round((cityWidth - cityText.width) / 2), top: cityTop + Math.round((cityHeight - cityText.height) / 2) },
     { input: footerText.input, left: ARTWORK_LABEL_CONFIG.footerPadding, top: footerTop },
   ]).png().toBuffer();
   return sharp(source).rotate().resize(1080, 1080, { fit: "cover", position: "centre" })
-    .composite([{ input: label, left: ARTWORK_LABEL_CONFIG.x, top: ARTWORK_LABEL_CONFIG.y }])
+    .composite([{
+      input: label,
+      left: ARTWORK_LABEL_CONFIG.x,
+      top: ARTWORK_LABEL_CONFIG.y + ARTWORK_LABEL_LAYOUT.height - tagHeight,
+    }])
     .jpeg({ quality: 94 }).toBuffer();
 }

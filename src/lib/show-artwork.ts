@@ -96,6 +96,12 @@ function visibleTextBaseline(top: number, metrics: TextMetrics) {
   return top + metrics.actualBoundingBoxAscent;
 }
 
+export function hasDistinctRadioShow(producerName: string, radioShow: string) {
+  const normalizedProducer = producerName.trim().replace(/\s+/g, " ").toLocaleUpperCase();
+  const normalizedShow = radioShow.trim().replace(/\s+/g, " ").toLocaleUpperCase();
+  return Boolean(normalizedShow) && normalizedShow !== normalizedProducer;
+}
+
 function drawCoverCrop(
   context: CanvasRenderingContext2D,
   sourceImage: HTMLImageElement,
@@ -122,6 +128,7 @@ function drawEpisodeTag(
 ) {
   const producerName = details.producerName.trim().toUpperCase();
   const radioShow = details.radioShow.trim().toUpperCase();
+  const showRadioShow = hasDistinctRadioShow(producerName, radioShow);
   const city = details.city.trim().toUpperCase();
   const footer = formatArtworkDateTime(details.startsAt, details.endsAt);
 
@@ -137,11 +144,14 @@ function drawEpisodeTag(
   const cityHeight = ARTWORK_LABEL_LAYOUT.cityHeight;
   const cityWidth = Math.ceil(cityMetrics.width + TAG_PADDING * 2);
   const tagWidth = ARTWORK_LABEL_LAYOUT.width;
-  const tagHeight = ARTWORK_LABEL_LAYOUT.height;
+  const bodyHeight = showRadioShow
+    ? ARTWORK_LABEL_LAYOUT.bodyHeight
+    : ARTWORK_LABEL_LAYOUT.singleLineBodyHeight;
+  const tagHeight = ARTWORK_LABEL_LAYOUT.height - ARTWORK_LABEL_LAYOUT.bodyHeight + bodyHeight;
   const tagX = ARTWORK_LABEL_CONFIG.x;
-  const tagY = ARTWORK_LABEL_CONFIG.y;
+  const tagY = ARTWORK_LABEL_CONFIG.y + ARTWORK_LABEL_LAYOUT.height - tagHeight;
   const headerDividerY = tagY + TAG_HEADER_HEIGHT - TAG_DIVIDER_HEIGHT;
-  const footerDividerY = tagY + TAG_HEADER_HEIGHT + ARTWORK_LABEL_LAYOUT.bodyHeight;
+  const footerDividerY = tagY + TAG_HEADER_HEIGHT + bodyHeight;
 
   context.fillStyle = theme.background;
   context.fillRect(tagX, tagY, tagWidth, tagHeight);
@@ -178,13 +188,18 @@ function drawEpisodeTag(
   context.textAlign = "left";
   context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.mainFontSize}px "Favoritpro", Arial, sans-serif`;
   const bodyTop = headerDividerY + TAG_DIVIDER_HEIGHT;
-  const bodyContentHeight = visibleTextHeight(producerMetrics) + visibleTextHeight(showMetrics);
+  const bodyContentHeight = visibleTextHeight(producerMetrics)
+    + (showRadioShow ? visibleTextHeight(showMetrics) : 0);
   const lineGap = ARTWORK_LABEL_CONFIG.mainFontSize * 1.3 - visibleTextHeight(producerMetrics);
-  const producerTop = bodyTop + (ARTWORK_LABEL_LAYOUT.bodyHeight - bodyContentHeight - lineGap) / 2;
+  const producerTop = bodyTop + (
+    bodyHeight - bodyContentHeight - (showRadioShow ? lineGap : 0)
+  ) / 2;
   const contentMaxWidth = tagWidth - TAG_CONTENT_INSET * 2;
   context.fillText(producerName, tagX + TAG_CONTENT_INSET, visibleTextBaseline(producerTop, producerMetrics), contentMaxWidth);
-  const showTop = producerTop + visibleTextHeight(producerMetrics) + lineGap;
-  context.fillText(radioShow, tagX + TAG_CONTENT_INSET, visibleTextBaseline(showTop, showMetrics), contentMaxWidth);
+  if (showRadioShow) {
+    const showTop = producerTop + visibleTextHeight(producerMetrics) + lineGap;
+    context.fillText(radioShow, tagX + TAG_CONTENT_INSET, visibleTextBaseline(showTop, showMetrics), contentMaxWidth);
+  }
 
   const footerTop = footerDividerY + TAG_DIVIDER_HEIGHT + ARTWORK_LABEL_CONFIG.footerPadding;
   context.font = `${ARTWORK_LABEL_CONFIG.fontWeight} ${ARTWORK_LABEL_CONFIG.metaFontSize}px "Favoritpro", Arial, sans-serif`;
@@ -331,6 +346,7 @@ function drawStoryEpisodeTag(
 ) {
   const producerName = details.producerName.trim().toUpperCase();
   const radioShow = details.radioShow.trim().toUpperCase();
+  const showRadioShow = hasDistinctRadioShow(producerName, radioShow);
   const city = details.city.trim().toUpperCase();
   const footer = formatArtworkDateTime(details.startsAt, details.endsAt);
 
@@ -348,8 +364,9 @@ function drawStoryEpisodeTag(
     + TAG_CONTENT_INSET * 2;
   const tagWidth = Math.ceil(Math.max(STORY_TAG_MIN_WIDTH, headerWidth, contentWidth));
   const storyLineOffset = 76;
-  const bodyHeight = STORY_BODY_VERTICAL_PADDING + storyLineOffset
-    + visibleTextHeight(showMetrics) + STORY_BODY_VERTICAL_PADDING;
+  const bodyHeight = STORY_BODY_VERTICAL_PADDING + visibleTextHeight(producerMetrics)
+    + (showRadioShow ? storyLineOffset - visibleTextHeight(producerMetrics) + visibleTextHeight(showMetrics) : 0)
+    + STORY_BODY_VERTICAL_PADDING;
   const footerHeight = TAG_DIVIDER_HEIGHT + TAG_PADDING
     + visibleTextHeight(footerMetrics) + TAG_PADDING + TAG_BORDER;
   const tagHeight = STORY_TAG_HEADER_HEIGHT + bodyHeight + footerHeight;
@@ -396,8 +413,10 @@ function drawStoryEpisodeTag(
   const bodyTop = headerDividerY + TAG_DIVIDER_HEIGHT;
   const producerTop = bodyTop + STORY_BODY_VERTICAL_PADDING;
   context.fillText(producerName, tagX + TAG_CONTENT_INSET, visibleTextBaseline(producerTop, producerMetrics));
-  const showTop = producerTop + storyLineOffset;
-  context.fillText(radioShow, tagX + TAG_CONTENT_INSET, visibleTextBaseline(showTop, showMetrics));
+  if (showRadioShow) {
+    const showTop = producerTop + storyLineOffset;
+    context.fillText(radioShow, tagX + TAG_CONTENT_INSET, visibleTextBaseline(showTop, showMetrics));
+  }
 
   const footerTop = footerDividerY + TAG_DIVIDER_HEIGHT + TAG_PADDING;
   context.font = `500 ${STORY_META_FONT_SIZE}px "Favoritpro", Arial, sans-serif`;
