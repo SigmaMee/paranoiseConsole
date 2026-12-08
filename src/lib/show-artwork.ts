@@ -29,6 +29,18 @@ const ARTWORK_THEMES: ArtworkTheme[] = [
   { name: "dark", background: "#25282c", foreground: "#f5f5f2", logoPath: "/branding/logo-stamp-white.png" },
 ];
 
+function colorChannels(hex: string) {
+  return [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ] as const;
+}
+
+function colorDistance(red: number, green: number, blue: number, color: readonly number[]) {
+  return Math.hypot(red - color[0], green - color[1], blue - color[2]);
+}
+
 export type ResidentArtworkProfile = {
   producerName: string;
   radioShow: string | null;
@@ -218,6 +230,84 @@ export async function createShowArtwork(
     });
     const safeTitle = details.radioShow.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "show";
     return new File([blob], `${safeTitle}-artwork.jpg`, { type: "image/jpeg" });
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
+
+export async function recolorShowArtwork(sourceFile: Blob, filename = "show-artwork.jpg") {
+  const sourceUrl = URL.createObjectURL(sourceFile);
+  try {
+    const sourceImage = await loadBrowserImage(sourceUrl);
+    const canvas = document.createElement("canvas");
+    canvas.width = sourceImage.naturalWidth;
+    canvas.height = sourceImage.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Artwork editing is not supported by this browser.");
+
+    context.drawImage(sourceImage, 0, 0);
+    const scaleX = canvas.width / ARTWORK_SIZE;
+    const scaleY = canvas.height / ARTWORK_SIZE;
+    const tagX = Math.round(ARTWORK_LABEL_CONFIG.x * scaleX);
+    const tagY = Math.round(ARTWORK_LABEL_CONFIG.y * scaleY);
+    const tagWidth = Math.round(ARTWORK_LABEL_LAYOUT.width * scaleX);
+    const tagHeight = Math.round(ARTWORK_LABEL_LAYOUT.height * scaleY);
+    const pixels = context.getImageData(tagX, tagY, tagWidth, tagHeight);
+
+    const currentThemeIndex = ARTWORK_THEMES.reduce((bestIndex, theme, themeIndex) => {
+      const palette = [colorChannels(theme.background), colorChannels(theme.foreground)];
+      let score = 0;
+      for (let index = 0; index < pixels.data.length; index += 64) {
+        score += Math.min(
+          colorDistance(pixels.data[index], pixels.data[index + 1], pixels.data[index + 2], palette[0]),
+          colorDistance(pixels.data[index], pixels.data[index + 1], pixels.data[index + 2], palette[1]),
+        );
+      }
+      const bestTheme = ARTWORK_THEMES[bestIndex];
+      const bestPalette = [colorChannels(bestTheme.background), colorChannels(bestTheme.foreground)];
+      let bestScore = 0;
+      for (let index = 0; index < pixels.data.length; index += 64) {
+        bestScore += Math.min(
+          colorDistance(pixels.data[index], pixels.data[index + 1], pixels.data[index + 2], bestPalette[0]),
+          colorDistance(pixels.data[index], pixels.data[index + 1], pixels.data[index + 2], bestPalette[1]),
+        );
+      }
+      return score < bestScore ? themeIndex : bestIndex;
+    }, 0);
+
+    const nextThemeIndex = (currentThemeIndex + 1) % ARTWORK_THEMES.length;
+    const currentBackground = colorChannels(ARTWORK_THEMES[currentThemeIndex].background);
+    const currentForeground = colorChannels(ARTWORK_THEMES[currentThemeIndex].foreground);
+    const nextBackground = colorChannels(ARTWORK_THEMES[nextThemeIndex].background);
+    const nextForeground = colorChannels(ARTWORK_THEMES[nextThemeIndex].foreground);
+    const vector = currentForeground.map((channel, index) => channel - currentBackground[index]);
+    const vectorLength = vector.reduce((sum, channel) => sum + channel * channel, 0);
+
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      const projection = vector.reduce(
+        (sum, channel, channelIndex) => sum + (pixels.data[index + channelIndex] - currentBackground[channelIndex]) * channel,
+        0,
+      );
+      const mix = Math.max(0, Math.min(1, projection / vectorLength));
+      for (let channelIndex = 0; channelIndex < 3; channelIndex += 1) {
+        pixels.data[index + channelIndex] = Math.round(
+          nextBackground[channelIndex] + mix * (nextForeground[channelIndex] - nextBackground[channelIndex]),
+        );
+      }
+    }
+
+    context.putImageData(pixels, tagX, tagY);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) => result ? resolve(result) : reject(new Error("The artwork could not be exported.")),
+        "image/jpeg",
+        0.94,
+      );
+    });
+    return {
+      file: new File([blob], filename, { type: "image/jpeg" }),
+      themeName: ARTWORK_THEMES[nextThemeIndex].name,
+    };
   } finally {
     URL.revokeObjectURL(sourceUrl);
   }

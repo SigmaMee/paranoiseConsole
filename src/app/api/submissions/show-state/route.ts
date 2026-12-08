@@ -138,6 +138,12 @@ export async function GET(request: Request) {
       imageFilename,
       audioSubmitted: episodeUnavailable ? Boolean(audioFilename) : Boolean(episode?.audio_submitted_at),
       imageSubmitted: episodeUnavailable ? Boolean(imageFilename) : Boolean(episode?.image_submitted_at),
+      submitted: Boolean(
+        audioFilename
+        || imageFilename
+        || (episode ? episode.description?.trim() : legacyDescription)
+        || (episode ? normalizeTags(episode.tags).length : legacyTags.length),
+      ),
       completed: Boolean(episode?.completed_at),
       published: Boolean(episode?.published_at),
       archived: Boolean(episode?.archived_at),

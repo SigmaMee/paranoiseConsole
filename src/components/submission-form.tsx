@@ -17,6 +17,7 @@ import {
   ARTWORK_THEME_NAMES,
   createShowArtwork,
   createShowStoryArtwork,
+  recolorShowArtwork,
   type ArtworkThemeName,
   type ResidentArtworkProfile,
   type ShowArtworkDetails,
@@ -463,10 +464,13 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [persistedImagePreviewUrl, setPersistedImagePreviewUrl] = useState<string | null>(null);
+  const [persistedImageFilename, setPersistedImageFilename] = useState<string | null>(null);
   const [persistedAudioFilename, setPersistedAudioFilename] = useState<string | null>(null);
   const [isAudioSubmitted, setIsAudioSubmitted] = useState(false);
   const [isImageSubmitted, setIsImageSubmitted] = useState(false);
   const [isSubmissionComplete, setIsSubmissionComplete] = useState(false);
+  const [hasPersistedSubmission, setHasPersistedSubmission] = useState(false);
+  const [lastSubmitWasUpdate, setLastSubmitWasUpdate] = useState(false);
   const [isEpisodeLocked, setIsEpisodeLocked] = useState(false);
   const [artworkProfile, setArtworkProfile] = useState<ResidentArtworkProfile | null>(null);
   const [waveformBars, setWaveformBars] = useState<number[]>([]);
@@ -496,6 +500,8 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   const artworkThemeIndexRef = useRef<number | null>(null);
   const manualArtworkSelectionRef = useRef(false);
   const imageSubmittedRef = useRef(false);
+  const initialDescriptionRef = useRef("");
+  const initialTagsRef = useRef<string[]>([]);
 
   function resetDraftState(preserveMetadata = false) {
     setAudioFile(null);
@@ -616,10 +622,15 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     setErrorMessage("");
     setSubmitAllSuccess(false);
     setPersistedAudioFilename(null);
+    setPersistedImageFilename(null);
     setIsAudioSubmitted(false);
     setIsImageSubmitted(false);
     setIsSubmissionComplete(false);
+    setHasPersistedSubmission(false);
+    setLastSubmitWasUpdate(false);
     setIsEpisodeLocked(false);
+    initialDescriptionRef.current = "";
+    initialTagsRef.current = [];
     imageSubmittedRef.current = false;
 
     clearPersistedImagePreviewUrl();
@@ -649,33 +660,37 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
           description?: string | null;
           tags?: string[];
           audioFilename?: string | null;
+          imageFilename?: string | null;
           audioSubmitted?: boolean;
           imageSubmitted?: boolean;
           completed?: boolean;
+          submitted?: boolean;
           locked?: boolean;
         } | null;
 
         const audioSubmitted = payload?.audioSubmitted === true;
         const imageSubmitted = payload?.imageSubmitted === true;
         setPersistedAudioFilename(payload?.audioFilename || null);
+        setPersistedImageFilename(payload?.imageFilename || null);
         setIsAudioSubmitted(audioSubmitted);
         setIsImageSubmitted(imageSubmitted);
         setIsSubmissionComplete(payload?.completed === true);
+        setHasPersistedSubmission(payload?.submitted === true);
         setIsEpisodeLocked(payload?.locked === true);
         imageSubmittedRef.current = imageSubmitted;
 
-        if (payload && typeof payload.description === "string") {
-          setDescription(payload.description);
-        }
-
-        if (payload && Array.isArray(payload.tags)) {
-          const normalized = payload.tags
+        const persistedDescription = typeof payload?.description === "string" ? payload.description : "";
+        const persistedTags = Array.isArray(payload?.tags)
+          ? payload.tags
             .filter((tag): tag is string => typeof tag === "string")
             .map((tag) => tag.trim().toLowerCase())
             .filter(Boolean)
-            .slice(0, 5);
-          setSelectedTags(normalized);
-        }
+            .slice(0, 5)
+          : [];
+        setDescription(persistedDescription);
+        setSelectedTags(persistedTags);
+        initialDescriptionRef.current = persistedDescription.trim();
+        initialTagsRef.current = persistedTags;
         return audioSubmitted
           || Boolean(payload?.description?.trim())
           || Boolean(payload?.tags?.length);
@@ -864,7 +879,6 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       artworkThemeIndexRef.current = themeIndex;
       setImageFile(generatedArtwork);
       setIsFallbackArtwork(!isManualSelection);
-      clearPersistedImagePreviewUrl();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "The artwork could not be generated.");
     } finally {
@@ -908,6 +922,14 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   function clearImageFile(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault(); event.stopPropagation();
     manualArtworkSelectionRef.current = false;
+    if (isImageSubmitted && persistedImagePreviewUrl) {
+      artworkSourceRef.current = null;
+      artworkThemeIndexRef.current = null;
+      setImageFile(null);
+      setIsFallbackArtwork(false);
+      if (imageInputRef.current) imageInputRef.current.value = "";
+      return;
+    }
     const fallbackSource = residentProfileSourceRef.current;
     if (fallbackSource && artworkProfile) {
       void setArtworkSource(fallbackSource, false);
@@ -917,7 +939,6 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       setImageFile(null);
       setIsFallbackArtwork(false);
     }
-    clearPersistedImagePreviewUrl();
     if (imageInputRef.current) imageInputRef.current.value = "";
   }
 
@@ -925,20 +946,37 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     event.preventDefault();
     event.stopPropagation();
     const sourceFile = artworkSourceRef.current;
-    if (!sourceFile || !artworkProfile || isArtworkGenerating || isLoading) return;
+    if (isArtworkGenerating || isLoading) return;
 
-    const currentThemeIndex = artworkThemeIndexRef.current ?? 0;
-    const nextThemeIndex = (currentThemeIndex + 1) % ARTWORK_THEME_NAMES.length;
     setIsArtworkGenerating(true);
     setErrorMessage("");
     try {
-      const generatedArtwork = await generateArtwork(
-        sourceFile,
-        artworkProfile,
-        ARTWORK_THEME_NAMES[nextThemeIndex],
-      );
-      artworkThemeIndexRef.current = nextThemeIndex;
-      setImageFile(generatedArtwork);
+      if (sourceFile && artworkProfile) {
+        const currentThemeIndex = artworkThemeIndexRef.current ?? 0;
+        const nextThemeIndex = (currentThemeIndex + 1) % ARTWORK_THEME_NAMES.length;
+        const generatedArtwork = await generateArtwork(
+          sourceFile,
+          artworkProfile,
+          ARTWORK_THEME_NAMES[nextThemeIndex],
+        );
+        artworkThemeIndexRef.current = nextThemeIndex;
+        setImageFile(generatedArtwork);
+      } else {
+        const currentArtwork = imageFile || (
+          persistedImagePreviewUrl
+            ? new File(
+                [await (await fetch(persistedImagePreviewUrl)).blob()],
+                persistedImageFilename || "show-artwork.jpg",
+                { type: "image/jpeg" },
+              )
+            : null
+        );
+        if (!currentArtwork) throw new Error("The submitted artwork could not be loaded.");
+        const recolored = await recolorShowArtwork(currentArtwork, currentArtwork.name);
+        artworkThemeIndexRef.current = ARTWORK_THEME_NAMES.indexOf(recolored.themeName);
+        setImageFile(recolored.file);
+        setIsFallbackArtwork(false);
+      }
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "The artwork color could not be changed.");
     } finally {
@@ -949,10 +987,11 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
   function downloadArtwork(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
-    if (!imagePreviewUrl || !imageFile) return;
+    const artworkUrl = imagePreviewUrl || persistedImagePreviewUrl;
+    if (!artworkUrl) return;
     const anchor = document.createElement("a");
-    anchor.href = imagePreviewUrl;
-    anchor.download = imageFile.name;
+    anchor.href = artworkUrl;
+    anchor.download = imageFile?.name || persistedImageFilename || "show-artwork.jpg";
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -1042,6 +1081,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     const validationError = validate();
     if (validationError) { setErrorMessage(validationError); return; }
 
+    const isUpdate = hasPersistedSubmission;
     setIsLoading(true);
     setUploadProgress(0);
     setProgressPhase("uploading");
@@ -1267,6 +1307,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       }
 
       setSubmitAllSuccess(true);
+      setLastSubmitWasUpdate(isUpdate);
       const audioNowSubmitted = isAudioSubmitted || Boolean(audioFile);
       const imageNowSubmitted = isImageSubmitted || Boolean(explicitImageFile);
       if (audioFile) {
@@ -1276,7 +1317,16 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       if (explicitImageFile) {
         setIsImageSubmitted(true);
         imageSubmittedRef.current = true;
+        setPersistedImageFilename(explicitImageFile.name);
+        const persistedPreview = URL.createObjectURL(explicitImageFile);
+        setPersistedImagePreviewUrl((previousPreview) => {
+          if (previousPreview) URL.revokeObjectURL(previousPreview);
+          return persistedPreview;
+        });
       }
+      initialDescriptionRef.current = description.trim();
+      initialTagsRef.current = selectedTags;
+      setHasPersistedSubmission(true);
       if (audioNowSubmitted && imageNowSubmitted) {
         setIsSubmissionComplete(true);
       }
@@ -1311,6 +1361,16 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
       ? `/api/submissions/audio-preview?showStart=${encodeURIComponent(selectedShowStart)}`
       : null
   );
+  const hasUnsavedChanges = Boolean(
+    audioFile
+    || (imageFile && !isFallbackArtwork)
+    || description.trim() !== initialDescriptionRef.current
+    || selectedTags.join("\u0000") !== initialTagsRef.current.join("\u0000"),
+  );
+
+  useEffect(() => {
+    if (hasUnsavedChanges) setSubmitAllSuccess(false);
+  }, [hasUnsavedChanges]);
 
   return (
     <form className="form submission-form" onSubmit={(event) => event.preventDefault()}>
@@ -1392,11 +1452,7 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
               {activeCoverPreviewUrl ? (
                 <div
                   className="cover-preview-card"
-                  role={isEpisodeLocked ? undefined : "button"}
-                  tabIndex={isEpisodeLocked ? undefined : 0}
-                  onClick={isEpisodeLocked ? undefined : openImagePicker}
-                  onKeyDown={isEpisodeLocked ? undefined : (event) => onDropzoneKeyDown(event, openImagePicker)}
-                  aria-label={isEpisodeLocked ? "Submitted show artwork" : "Replace cover image"}
+                  aria-label="Submitted show artwork"
                 >
                   <Image
                     className="cover-preview-image"
@@ -1407,21 +1463,17 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
                     unoptimized
                   />
                   {!isEpisodeLocked ? <div className="cover-preview-actions">
-                    {imagePreviewUrl ? (
-                      <>
-                        <button className="btn-tertiary" type="button" onClick={downloadArtwork}>
-                          Download artwork
-                        </button>
-                        <button
-                          className="btn-tertiary"
-                          type="button"
-                          onClick={changeArtworkColor}
-                          disabled={isArtworkGenerating || isLoading}
-                        >
-                          Change color
-                        </button>
-                      </>
-                    ) : null}
+                    <button className="btn-tertiary" type="button" onClick={downloadArtwork}>
+                      Download artwork
+                    </button>
+                    <button
+                      className="btn-tertiary"
+                      type="button"
+                      onClick={changeArtworkColor}
+                      disabled={isArtworkGenerating || isLoading}
+                    >
+                      Change color
+                    </button>
                     {imagePreviewUrl ? (
                       <button className="btn-tertiary" type="button" onClick={clearImageFile}>
                         Remove artwork
@@ -1654,15 +1706,20 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
               className={submitAllSuccess ? "button-success-static submission-submit" : "button button-primary submission-submit"}
               type="button"
               onClick={() => onSubmit()}
-              disabled={isLoading || isArtworkGenerating || isEpisodeLocked}
+              disabled={
+                isLoading
+                || isArtworkGenerating
+                || isEpisodeLocked
+                || (hasPersistedSubmission && !hasUnsavedChanges)
+              }
             >
               {isEpisodeLocked
                 ? "Episode locked"
                 : isLoading
-                ? "Submitting show..."
+                ? hasPersistedSubmission ? "Saving changes..." : "Submitting show..."
                 : submitAllSuccess
-                  ? "Show submitted successfully."
-                  : "Submit show"}
+                  ? lastSubmitWasUpdate ? "Changes saved." : "Show submitted successfully."
+                  : hasPersistedSubmission ? "Save changes" : "Submit show"}
             </button>
           </div>
         </>
