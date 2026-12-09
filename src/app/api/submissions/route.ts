@@ -42,6 +42,7 @@ import {
 } from "@/lib/upload-security";
 import { writeUploadSecurityEvent } from "@/lib/upload-security-audit";
 import { randomUUID } from "crypto";
+import { canonicalAudioFilename } from "@/lib/audio-filename.mjs";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -686,9 +687,7 @@ export async function POST(request: Request) {
     });
     const producerFolderName = producerProfile.folderName;
     const producerPlaylistName = producerProfile.playlistName;
-    const previousAudioFilenames = audioObjectKey
-      ? await getPreviousSuccessfulAudioFilenames(producerEmail, audioFilename)
-      : [];
+    let previousAudioFilenames: string[] = [];
 
     let ftpResult;
     let driveResult;
@@ -718,6 +717,13 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const audioUploadFilename = audioObjectKey && episodeAiringDate
+      ? canonicalAudioFilename(producerFolderName, selectedShowTitle, episodeAiringDate)
+      : "";
+    previousAudioFilenames = audioObjectKey
+      ? await getPreviousSuccessfulAudioFilenames(producerEmail, audioUploadFilename)
+      : [];
 
     if (persistedShowStart && episodeAiringDate) {
       stage = "episode:save-metadata";
@@ -777,7 +783,7 @@ export async function POST(request: Request) {
         throw new Error("Audio object key is missing for audio submission.");
       }
 
-      const audioUploadName = audioFilename;
+      const audioUploadName = audioUploadFilename;
       const audioStream = await getR2ObjectStream(audioObjectKey);
       const audioResult = await routeAudioStreamToFtp(
         audioStream,
@@ -843,7 +849,7 @@ export async function POST(request: Request) {
       let audioUploadSuccessful = false;
 
       if (audioObjectKey) {
-        const audioUploadName = audioFilename;
+        const audioUploadName = audioUploadFilename;
         const audioStream = await getR2ObjectStream(audioObjectKey);
         const audioResult = await routeAudioStreamToFtp(
           audioStream,
