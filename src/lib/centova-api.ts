@@ -1,4 +1,5 @@
 import { formatInTimeZone } from "date-fns-tz";
+import { isAlreadyMissingCentovaTrack } from "@/lib/centova-cleanup.mjs";
 import { retryWithBackoff } from "@/lib/retry-with-backoff.mjs";
 
 function getRequiredEnv(name: string) {
@@ -397,6 +398,10 @@ async function removePreviousAudioFromPlaylist(
     try {
       await parseCentovaJsonResponse(response);
     } catch (error) {
+      if (isAlreadyMissingCentovaTrack(error)) {
+        continue;
+      }
+
       return {
         success: false,
         message: `New audio was attached, but previous track ${filename} could not be removed: ${error instanceof Error ? error.message : "Unknown error"}`,

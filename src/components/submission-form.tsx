@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { MIXCLOUD_DESCRIPTION_MAX_LENGTH } from "@/lib/submission-limits.mjs";
+import { buildPartialFailureMessage } from "@/lib/submission-outcome.mjs";
 import {
   ARTWORK_THEME_NAMES,
   createShowArtwork,
@@ -1371,9 +1372,10 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
         typeof typed.drive === "object" && typed.drive !== null
           ? (typed.drive as Record<string, unknown>)
           : null;
-
-      const ftpMessage = typeof ftpObj?.message === "string" ? `FTP: ${ftpObj.message}` : null;
-      const driveMessage = typeof driveObj?.message === "string" ? `Drive: ${driveObj.message}` : null;
+      const centovaObj =
+        typeof typed.centova === "object" && typed.centova !== null
+          ? (typed.centova as Record<string, unknown>)
+          : null;
 
       const isSuccessStatus = submissionStatus >= 200 && submissionStatus < 300;
       if (!isSuccessStatus && submissionStatus !== 207) {
@@ -1384,9 +1386,11 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
 
       if (submissionStatus === 207 || typed.success === false) {
         setErrorMessage(
-          ["Submission completed with partial failure.", ftpMessage, driveMessage]
-            .filter((v): v is string => Boolean(v))
-            .join(" "),
+          buildPartialFailureMessage([
+            { label: "FTP", result: ftpObj },
+            { label: "Drive", result: driveObj },
+            { label: "Centova", result: centovaObj },
+          ]),
         );
         return;
       }

@@ -14,6 +14,8 @@
     "test:resident-calendar-title": "node --test src/lib/resident-calendar-title.test.mjs",
     "test:audio-filename": "node --test src/lib/audio-filename.test.mjs",
     "test:centova-retry": "node --test src/lib/retry-with-backoff.test.mjs",
+    "test:centova-cleanup": "node --test src/lib/centova-cleanup.test.mjs",
+    "test:submission-outcome": "node --test src/lib/submission-outcome.test.mjs",
     "start": "next start",
     "lint": "eslint",
     "import:profiles": "node scripts/import-webflow-profiles.mjs",
