@@ -1,11 +1,11 @@
 export const ARTWORK_LABEL_CONFIG = {
-  x: 140,
-  y: 750,
-  minWidth: 800,
-  maxWidth: 800,
-  mainFontSize: 42,
-  metaFontSize: 24,
-  cityFontSize: 24,
+  x: 220,
+  y: 800,
+  minWidth: 600,
+  maxWidth: 600,
+  mainFontSize: 36,
+  metaFontSize: 20,
+  cityFontSize: 18,
   fontWeight: 500,
   footerPadding: 12,
 } as const;
