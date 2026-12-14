@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 import { getShowsBetween, type UpcomingShow } from "@/lib/google-calendar";
 import { createServerShowArtwork } from "@/lib/server-show-artwork";
+import { artworkRadioShowFromCalendarTitle } from "@/lib/artwork-calendar-title.mjs";
 import { removeSharingArtworkPlaceholder } from "@/lib/sharing-artwork-placeholder";
 import { deleteDriveFile, getDriveWeekdayFolderIdForShowStart, routeImageToDrive, sanitizeFilename } from "@/lib/submission-routing";
 
@@ -62,9 +63,11 @@ async function residentForShow(show: UpcomingShow): Promise<Resident | null> {
     .eq("id", membership.resident_profile_id).maybeSingle();
   if (residentError) throw residentError;
   if (!resident) return null;
+  const producerName = resident.producer_name || profile.full_name || "Resident";
+  const canonicalRadioShow = resident.radio_show || show.title;
   return {
-    producerEmail: profile.producer_email.toLowerCase(), producerName: resident.producer_name || profile.full_name || "Resident",
-    radioShow: resident.radio_show || show.title, city: resident.city || "Athens",
+    producerEmail: profile.producer_email.toLowerCase(), producerName,
+    radioShow: artworkRadioShowFromCalendarTitle(producerName, canonicalRadioShow, show.title), city: resident.city || "Athens",
     picturePath: resident.profile_picture_path, pictureUrl: resident.source_profile_picture_url,
   };
 }

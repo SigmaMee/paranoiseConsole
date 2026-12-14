@@ -15,6 +15,7 @@ import {
 import { MIXCLOUD_DESCRIPTION_MAX_LENGTH } from "@/lib/submission-limits.mjs";
 import { buildPartialFailureMessage } from "@/lib/submission-outcome.mjs";
 import { isRecoverableMultipartTransportError } from "@/lib/multipart-upload-recovery.mjs";
+import { artworkRadioShowFromCalendarTitle } from "@/lib/artwork-calendar-title.mjs";
 import {
   ARTWORK_THEME_NAMES,
   createShowArtwork,
@@ -550,7 +551,11 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     async (sourceFile: Blob, profile: ResidentArtworkProfile, themeName: ArtworkThemeName) => {
       const details: ShowArtworkDetails = {
         producerName: profile.producerName || "PARANOISE RADIO",
-        radioShow: profile.radioShow || selectedShowTitle || "PARANOISE RADIO",
+        radioShow: artworkRadioShowFromCalendarTitle(
+          profile.producerName,
+          profile.radioShow || selectedShowTitle || "PARANOISE RADIO",
+          selectedShowTitle,
+        ),
         city: profile.city || "",
         startsAt: selectedShowStart,
         endsAt: selectedShowEnd,
@@ -564,7 +569,11 @@ export function SubmissionForm({ selectedShowStart, selectedShowEnd, selectedSho
     async (sourceFile: Blob, profile: ResidentArtworkProfile, themeName: ArtworkThemeName) => {
       const details: ShowArtworkDetails = {
         producerName: profile.producerName || "PARANOISE RADIO",
-        radioShow: profile.radioShow || selectedShowTitle || "PARANOISE RADIO",
+        radioShow: artworkRadioShowFromCalendarTitle(
+          profile.producerName,
+          profile.radioShow || selectedShowTitle || "PARANOISE RADIO",
+          selectedShowTitle,
+        ),
         city: profile.city || "",
         startsAt: selectedShowStart,
         endsAt: selectedShowEnd,
