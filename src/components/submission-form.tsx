@@ -14,6 +14,7 @@ import {
 } from "react";
 import { MIXCLOUD_DESCRIPTION_MAX_LENGTH } from "@/lib/submission-limits.mjs";
 import { buildPartialFailureMessage } from "@/lib/submission-outcome.mjs";
+import { isRecoverableMultipartTransportError } from "@/lib/multipart-upload-recovery.mjs";
 import {
   ARTWORK_THEME_NAMES,
   createShowArtwork,
@@ -364,11 +365,6 @@ async function uploadFileToR2(
   onProgress(100);
 }
 
-function isTimeoutLikeUploadError(error: Error) {
-  const message = error.message.toLowerCase();
-  return message.includes("timed out") || message.includes("timeout");
-}
-
 async function requestAdaptiveMultipartPresign(
   field: "audio" | "image",
   file: File,
@@ -418,7 +414,7 @@ async function uploadFileToR2WithAdaptiveFallback(
   } catch (error) {
     const typed = error instanceof Error ? error : new Error(String(error));
     const isMultipart = Boolean(result.uploadId && result.partUrls && result.partSize);
-    if (!isMultipart || !isTimeoutLikeUploadError(typed)) {
+    if (!isMultipart || !isRecoverableMultipartTransportError(typed)) {
       throw typed;
     }
 

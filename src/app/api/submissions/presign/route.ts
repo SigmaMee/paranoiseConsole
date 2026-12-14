@@ -30,7 +30,8 @@ const r2 = new S3Client({
 });
 
 const BUCKET = process.env.R2_BUCKET_NAME!;
-const URL_TTL_SECONDS = 900;
+// Cover slow connections for the full multipart transfer, not only each part.
+const URL_TTL_SECONDS = 60 * 60;
 
 // Files larger than this threshold use multipart upload (10 MB)
 const MULTIPART_THRESHOLD_BYTES = 10 * 1024 * 1024;
