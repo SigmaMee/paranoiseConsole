@@ -148,7 +148,7 @@ function drawEpisodeTag(
     ? ARTWORK_LABEL_LAYOUT.bodyHeight
     : ARTWORK_LABEL_LAYOUT.singleLineBodyHeight;
   const tagHeight = ARTWORK_LABEL_LAYOUT.height - ARTWORK_LABEL_LAYOUT.bodyHeight + bodyHeight;
-  const tagX = ARTWORK_LABEL_CONFIG.x;
+  const tagX = (ARTWORK_SIZE - tagWidth) / 2;
   const tagY = ARTWORK_LABEL_CONFIG.y + ARTWORK_LABEL_LAYOUT.height - tagHeight;
   const headerDividerY = tagY + TAG_HEADER_HEIGHT - TAG_DIVIDER_HEIGHT;
   const footerDividerY = tagY + TAG_HEADER_HEIGHT + bodyHeight;
@@ -263,10 +263,10 @@ export async function recolorShowArtwork(sourceFile: Blob, filename = "show-artw
     context.drawImage(sourceImage, 0, 0);
     const scaleX = canvas.width / ARTWORK_SIZE;
     const scaleY = canvas.height / ARTWORK_SIZE;
-    const tagX = Math.round(ARTWORK_LABEL_CONFIG.x * scaleX);
-    const tagY = Math.round(ARTWORK_LABEL_CONFIG.y * scaleY);
     const tagWidth = Math.round(ARTWORK_LABEL_LAYOUT.width * scaleX);
     const tagHeight = Math.round(ARTWORK_LABEL_LAYOUT.height * scaleY);
+    const tagX = Math.round((canvas.width - tagWidth) / 2);
+    const tagY = Math.round(ARTWORK_LABEL_CONFIG.y * scaleY);
     const pixels = context.getImageData(tagX, tagY, tagWidth, tagHeight);
 
     const currentThemeIndex = ARTWORK_THEMES.reduce((bestIndex, theme, themeIndex) => {

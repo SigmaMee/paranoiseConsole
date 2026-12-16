@@ -97,7 +97,7 @@ export async function createServerShowArtwork(source: Buffer, details: ShowArtwo
   return sharp(source).rotate().resize(1080, 1080, { fit: "cover", position: "centre" })
     .composite([{
       input: label,
-      left: ARTWORK_LABEL_CONFIG.x,
+      left: Math.round((1080 - tagWidth) / 2),
       top: ARTWORK_LABEL_CONFIG.y + ARTWORK_LABEL_LAYOUT.height - tagHeight,
     }])
     .jpeg({ quality: 94 }).toBuffer();

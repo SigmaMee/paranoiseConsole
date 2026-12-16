@@ -1,5 +1,4 @@
 export const ARTWORK_LABEL_CONFIG = {
-  x: 220,
   y: 800,
   minWidth: 600,
   maxWidth: 600,
@@ -11,7 +10,7 @@ export const ARTWORK_LABEL_CONFIG = {
 } as const;
 
 export const ARTWORK_LABEL_LAYOUT = {
-  width: 800,
+  width: 600,
   height: 257,
   headerHeight: 68,
   bodyHeight: 133.5,
